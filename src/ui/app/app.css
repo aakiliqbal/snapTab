@@ -21,6 +21,33 @@
   color: rgba(255, 255, 255, 0.76);
 }
 
+.loading-panel {
+  display: grid;
+  gap: 10px;
+  width: min(440px, calc(100vw - 48px));
+  padding: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.42);
+  text-align: center;
+}
+
+.loading-panel h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.loading-panel p {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.7);
+  line-height: 1.5;
+}
+
+.loading-panel .primary-button {
+  justify-self: center;
+  margin-top: 6px;
+}
+
 .wallpaper {
   position: absolute;
   inset: 0;

@@ -8,6 +8,7 @@ import type { ResolvedTopLevelTile } from "../../../domain/tabOperations";
 import type { Shortcut, TabState } from "../../../domain/tabState";
 import { openShortcutUrl } from "../../../infrastructure/openShortcutUrl";
 import type { DragSource } from "../../drag/dragModel";
+import { useMediaAssetUrl } from "../../media";
 import { ShortcutIcon } from "./shortcuts";
 import { getTilePagePosition, type ShortcutPageItem } from "./shortcutPageModel";
 import { useGridDragSession } from "./useGridDragSession";
@@ -26,6 +27,7 @@ type ShortcutGridProps = {
   pageCount: number;
   showPageDots?: boolean;
   showLabels: boolean;
+  openInNewTab: boolean;
   tabState: TabState;
   visibleShortcutPageItems: ShortcutPageItem[];
 };
@@ -44,6 +46,7 @@ export function ShortcutGrid({
   pageCount,
   showPageDots = true,
   showLabels,
+  openInNewTab,
   tabState,
   visibleShortcutPageItems
 }: ShortcutGridProps) {
@@ -142,7 +145,7 @@ export function ShortcutGrid({
                     }
 
                     event.preventDefault();
-                    openShortcutUrl(tile.shortcut.url);
+                    openShortcutUrl(tile.shortcut.url, openInNewTab);
                   }}
                 >
                   <TileContent tile={tile} showLabels={showLabels} />
@@ -252,7 +255,7 @@ function TileContent({ showLabels, tile }: { showLabels: boolean; tile: Resolved
         <span className="folder-preview-grid">
           {tile.folder.shortcuts.slice(0, 9).map((shortcut) => (
             <span className="folder-preview-child" key={shortcut.id} style={{ backgroundColor: shortcut.icon.background }}>
-              {renderFolderPreviewChild(shortcut)}
+              <FolderPreviewChild shortcut={shortcut} />
             </span>
           ))}
         </span>
@@ -262,11 +265,12 @@ function TileContent({ showLabels, tile }: { showLabels: boolean; tile: Resolved
   );
 }
 
-function renderFolderPreviewChild(shortcut: Shortcut) {
+function FolderPreviewChild({ shortcut }: { shortcut: Shortcut }) {
   const brandIcon = shortcut.icon.type === "brand" && shortcut.icon.brandIconId ? brandIcons[shortcut.icon.brandIconId] : null;
+  const imageUrl = useMediaAssetUrl(shortcut.icon.imageMediaId, shortcut.icon.imageDataUrl);
 
-  if (shortcut.icon.type === "image" && shortcut.icon.imageDataUrl) {
-    return <img src={shortcut.icon.imageDataUrl} alt="" />;
+  if (shortcut.icon.type === "image" && imageUrl) {
+    return <img src={imageUrl} alt="" />;
   }
 
   if (brandIcon) {

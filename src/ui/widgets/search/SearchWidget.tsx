@@ -44,7 +44,7 @@ export function SearchWidget({ activeProvider, changeSearchVertical, query, setQ
   }
 
   return (
-    <section className="search-panel widget-surface" style={surfaceStyle}>
+    <section className="search-panel" style={surfaceStyle}>
       {settings.showProviderTabs ? (
         <div className="search-tabs" role="tablist" aria-label={`${activeProvider.label} search category`}>
           {Object.entries(searchVerticals).map(([id, vertical]) => (

@@ -43,7 +43,8 @@ export function createShortcutFromDraft(draft: ShortcutDraft): Shortcut | null {
   }
 
   const iconLabel = (draft.iconLabel.trim() || title.slice(0, 1) || "?").slice(0, 2).toUpperCase();
-  const matchedBrandIcon = draft.iconImageDataUrl
+  const hasImageIcon = Boolean(draft.iconImageDataUrl || draft.iconMediaId);
+  const matchedBrandIcon = hasImageIcon
     ? null
     : draft.brandIconId
       ? brandIcons[draft.brandIconId]
@@ -57,7 +58,7 @@ export function createShortcutFromDraft(draft: ShortcutDraft): Shortcut | null {
     title,
     url,
     icon: {
-      type: draft.iconImageDataUrl ? "image" : matchedBrandIcon ? "brand" : "fallback",
+      type: hasImageIcon ? "image" : matchedBrandIcon ? "brand" : "fallback",
       label: matchedBrandIcon ? matchedBrandIcon.title.slice(0, 2).toUpperCase() : iconLabel,
       background: matchedBrandIcon ? `#${matchedBrandIcon.hex}` : draft.iconBackground,
       imageDataUrl: draft.iconImageDataUrl,

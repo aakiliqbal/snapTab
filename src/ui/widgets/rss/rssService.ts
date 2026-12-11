@@ -1,7 +1,7 @@
 import type { RssFeed, RssWidgetSettings } from "../../../domain/canvas";
 import { dedupeRssItems, parseRssXml, type RssFeedCache, type RssItem } from "../../../domain/rss";
 import { pruneRssCache } from "../../../domain/rssCache";
-import { fetchFeedText } from "../../../infrastructure/feedFetch";
+import { FeedPermissionError, fetchFeedText } from "../../../infrastructure/feedFetch";
 
 export type RssFeedFailure = {
   feedId: string;
@@ -95,6 +95,15 @@ async function fetchFeedItems(
     }
 
     const message = error instanceof Error ? error.message : "Feed unavailable.";
+    if (error instanceof FeedPermissionError) {
+      // Do not cache permission failures: the feed may start working as soon as
+      // the user grants access, without waiting for the refresh TTL to expire.
+      return {
+        items: cached ? withFeedMetadata(cached.items, feed) : [],
+        failure: { feedId: feed.id, title: feed.title, message }
+      };
+    }
+
     const failedCache: RssFeedCache = {
       feedUrl: feed.url,
       items: cached?.items ?? [],
@@ -149,6 +158,12 @@ async function readPersistentCache(): Promise<Record<string, unknown>> {
   if (chromeLocal) {
     return new Promise((resolve) => {
       chromeLocal.get([persistentRssCacheKey], (items) => {
+        const error = typeof chrome !== "undefined" ? chrome.runtime?.lastError : undefined;
+        if (error || !items) {
+          resolve({});
+          return;
+        }
+
         resolve(isRecord(items[persistentRssCacheKey]) ? (items[persistentRssCacheKey] as Record<string, unknown>) : {});
       });
     });

@@ -176,6 +176,34 @@ describe("normalizeTabState", () => {
     expect(normalizeTabState({ ...defaultTabState, themeId: "unknown" }).themeId).toBe("dark");
   });
 
+  it("keeps media-backed wallpapers and drops incomplete ones", () => {
+    const image = normalizeTabState({
+      ...defaultTabState,
+      wallpaper: { ...defaultTabState.wallpaper, type: "image", mediaId: "wallpaper-media" }
+    });
+    const missing = normalizeTabState({
+      ...defaultTabState,
+      wallpaper: { ...defaultTabState.wallpaper, type: "image", mediaId: null }
+    });
+    const legacy = normalizeTabState({
+      ...defaultTabState,
+      wallpaper: { ...defaultTabState.wallpaper, type: "dataUrl", value: "data:image/png;base64,abc" }
+    });
+
+    expect(image.wallpaper).toMatchObject({ type: "image", mediaId: "wallpaper-media", value: null });
+    expect(missing.wallpaper).toMatchObject({ type: "none", mediaId: null });
+    expect(legacy.wallpaper).toMatchObject({ type: "dataUrl", value: "data:image/png;base64,abc" });
+  });
+
+  it("upgrades a cleared legacy wallpaper that still has a media id", () => {
+    const normalized = normalizeTabState({
+      ...defaultTabState,
+      wallpaper: { ...defaultTabState.wallpaper, type: "dataUrl", value: null, mediaId: "wallpaper-media" }
+    });
+
+    expect(normalized.wallpaper).toMatchObject({ type: "image", mediaId: "wallpaper-media", value: null });
+  });
+
   it("normalizes Search Widget height to one Canvas unit", () => {
     const normalized = normalizeTabState({
       ...defaultTabState,

@@ -52,6 +52,22 @@ describe("tabOperations", () => {
     expect(next?.icon.type).toBe("brand");
     expect(next?.icon.brandIconId).not.toBeNull();
   });
+
+  it("uses a stored media id as an image icon without an inline data URL", () => {
+    const next = createShortcutFromDraft({
+      ...draft("docs"),
+      title: "Docs",
+      url: "https://docs.google.com",
+      iconMediaId: "icon-media"
+    });
+
+    expect(next?.icon).toMatchObject({
+      type: "image",
+      imageDataUrl: null,
+      imageMediaId: "icon-media",
+      brandIconId: null
+    });
+  });
 });
 
 function draft(id: string): ShortcutDraft {

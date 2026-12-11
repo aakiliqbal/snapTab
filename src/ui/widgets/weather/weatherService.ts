@@ -186,6 +186,12 @@ async function readPersistentCache<T>(key: string): Promise<Record<string, T>> {
   if (chromeLocal) {
     return new Promise((resolve) => {
       chromeLocal.get([key], (items) => {
+        const error = typeof chrome !== "undefined" ? chrome.runtime?.lastError : undefined;
+        if (error || !items) {
+          resolve({});
+          return;
+        }
+
         resolve(isRecord(items[key]) ? (items[key] as Record<string, T>) : {});
       });
     });

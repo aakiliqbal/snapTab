@@ -18,10 +18,17 @@ export type FeedFetchResponse = {
 
 type SendRuntimeMessage = (message: unknown, callback: (response: unknown) => void) => void;
 
+export class FeedPermissionError extends Error {
+  constructor(hostname: string) {
+    super(`SnapTab does not have permission to fetch ${hostname}. Open Snap Feed settings and use "Check feeds" to grant access.`);
+    this.name = "FeedPermissionError";
+  }
+}
+
 export async function fetchFeedText(url: string, signal?: AbortSignal): Promise<string> {
   const sendMessage = typeof chrome !== "undefined" ? chrome.runtime?.sendMessage : undefined;
   if (sendMessage) {
-    await ensureOriginPermission(url);
+    await assertOriginPermission(url);
     return fetchFeedTextViaBackground(url, signal, sendMessage);
   }
 
@@ -73,45 +80,69 @@ function getChromePermissions(): ChromePermissions | undefined {
   return (typeof chrome !== "undefined" ? (chrome as unknown as { permissions?: ChromePermissions }).permissions : undefined);
 }
 
+export function getFeedOriginPattern(url: string): string {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Feed URL must use HTTP or HTTPS.");
+  }
+
+  // Chrome match patterns do not support ports, so the permission covers the
+  // exact host on any port. Avoid wildcarding public suffixes such as *.co.uk.
+  return `${parsed.protocol}//${parsed.hostname.replace(/\.$/, "")}/*`;
+}
+
 export function collectOriginPatterns(urls: string[]): string[] {
-  return [...new Set(urls.map((url) => {
-    const u = new URL(url);
-    const hostParts = u.hostname.split(".");
-    const wildcardHost = hostParts.length >= 2
-      ? `*.${hostParts.slice(-2).join(".")}`
-      : u.hostname;
-    return `${u.protocol}//${wildcardHost}/*`;
-  }))];
+  return [...new Set(urls.map(getFeedOriginPattern))];
 }
 
 export async function requestPermissionsForUrls(urls: string[]): Promise<PermissionsResult> {
   const cp = getChromePermissions();
   if (!cp) return { granted: urls.length, denied: 0 };
 
-  const origins = collectOriginPatterns(urls);
+  let origins: string[];
+  try {
+    origins = collectOriginPatterns(urls);
+  } catch {
+    return { granted: 0, denied: urls.length };
+  }
+
   if (origins.length === 0) return { granted: 0, denied: 0 };
 
-  const responsePromise = cp.request({ origins });
+  let granted = false;
+  try {
+    // Call request() before any await so it still runs inside the click gesture.
+    granted = await cp.request({ origins });
+  } catch {
+    granted = false;
+  }
 
-  const granted = await responsePromise;
-  return { granted: granted ? origins.length : 0, denied: granted ? 0 : origins.length };
+  if (granted) return { granted: origins.length, denied: 0 };
+
+  const checks = await Promise.all(origins.map(async (origin) => {
+    try {
+      return await cp.contains({ origins: [origin] });
+    } catch {
+      return false;
+    }
+  }));
+  const grantedCount = checks.filter(Boolean).length;
+  return { granted: grantedCount, denied: origins.length - grantedCount };
 }
 
-async function ensureOriginPermission(url: string): Promise<void> {
+async function assertOriginPermission(url: string): Promise<void> {
   const cp = getChromePermissions();
   if (!cp) return;
 
-  const urlObj = new URL(url);
-  const hostParts = urlObj.hostname.split(".");
-  const pattern = `${urlObj.protocol}//${hostParts.length >= 2 ? `*.${hostParts.slice(-2).join(".")}` : urlObj.hostname}/*`;
+  const pattern = getFeedOriginPattern(url);
+  let granted = false;
+  try {
+    granted = await cp.contains({ origins: [pattern] });
+  } catch {
+    granted = false;
+  }
 
-  if (await cp.contains({ origins: [pattern] })) return;
-
-  const granted = await cp.request({ origins: [pattern] });
   if (!granted) {
-    throw new Error(
-      `Permission needed for ${urlObj.hostname}. Open the Snap Feed context menu and use 'Check feeds' to grant access.`
-    );
+    throw new FeedPermissionError(new URL(url).hostname);
   }
 }
 

@@ -14,33 +14,28 @@ import {
 } from "../domain/tabState";
 import type { ThemeId } from "../domain/themes";
 import { createExtensionStateStorage } from "../infrastructure/extensionStorage";
+import { useHydrationStore } from "./useHydrationStore";
 
 const storageKey = "snapTabState";
 const legacyStorageKey = ["in", "fi", "TabState"].join("");
 
 type TabStoreState = TabState & {
-  hasHydrated: boolean;
   replaceState: (state: TabState) => void;
-  setHasHydrated: (hasHydrated: boolean) => void;
   updateState: (update: (state: TabState) => TabState) => TabState;
   setLayout: <K extends keyof LayoutSettings>(key: K, value: LayoutSettings[K]) => void;
   setSearchProvider: (providerId: SearchProviderId) => void;
   setTheme: (themeId: ThemeId) => void;
   setWallpaper: (wallpaper: TabState["wallpaper"]) => void;
+  setWidgetOpacity: (opacity: number) => void;
 };
 
 export const useTabStore = create<TabStoreState>()(
   persist(
     immer((set) => ({
       ...defaultTabState,
-      hasHydrated: false,
       replaceState: (state) =>
         set((draft) => {
           Object.assign(draft, normalizeTabState(state));
-        }),
-      setHasHydrated: (hasHydrated) =>
-        set((draft) => {
-          draft.hasHydrated = hasHydrated;
         }),
       updateState: (update) => {
         const nextState = update(stripActions(useTabStore.getState()));
@@ -68,6 +63,10 @@ export const useTabStore = create<TabStoreState>()(
       setWallpaper: (wallpaper) =>
         set((draft) => {
           draft.wallpaper = wallpaper;
+        }),
+      setWidgetOpacity: (opacity) =>
+        set((draft) => {
+          draft.widgetOpacity = Math.min(100, Math.max(0, Math.round(opacity)));
         })
     })),
     {
@@ -79,8 +78,14 @@ export const useTabStore = create<TabStoreState>()(
         ...currentState,
         ...normalizeTabState(toRecord(persistedState))
       }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
+      onRehydrateStorage: () => (_state, error) => {
+        const hydration = useHydrationStore.getState();
+        if (error) {
+          hydration.markHydrationError(getErrorMessage(error));
+          return;
+        }
+
+        hydration.markHydrated();
       },
       migrate: (persistedState, version) =>
         version === 1
@@ -120,6 +125,7 @@ function stripActions(state: TabStoreState): TabState {
     themeId: state.themeId,
     canvas: state.canvas,
     wallpaper: state.wallpaper,
+    widgetOpacity: state.widgetOpacity,
     tiles: state.tiles,
     pages: state.pages
   };
@@ -145,6 +151,10 @@ function rebalancePages(pages: ShortcutPage[], capacity: number): ShortcutPage[]
 
 function toRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function getErrorMessage(error: unknown) {
+  return error instanceof Error && error.message ? error.message : "SnapTab could not read its saved data.";
 }
 
 function getSchemaVersion(value: Record<string, unknown>) {

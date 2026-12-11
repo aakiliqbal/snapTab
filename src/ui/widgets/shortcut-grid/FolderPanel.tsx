@@ -518,7 +518,7 @@ export function FolderPanel({
                   }
 
                   event.preventDefault();
-                  openShortcutUrl(shortcut.url);
+                  openShortcutUrl(shortcut.url, tabState.canvas.widgets.shortcutGrid.settings.openInNewTab);
                 }}
               >
                 <ShortcutIcon shortcut={shortcut} />

@@ -41,8 +41,19 @@ import {
   findNearestFreePlacement,
   resolveWidgetPlacement
 } from "../../domain/canvas";
-import { readFileAsDataUrl } from "../../infrastructure/fileData";
+import { readImageFileAsDataUrl, wallpaperImageConstraints } from "../../infrastructure/fileData";
+import { awaitPendingStorageWrite } from "../../infrastructure/extensionStorage";
+import {
+  cleanupOrphanMedia,
+  createImageAssetFromDataUrl,
+  createVideoAssetFromFile,
+  materializeBackupState,
+  migrateInlineMediaToAssets,
+  wallpaperAssetInput
+} from "../../infrastructure/mediaAssets";
+import { deleteMediaAsset } from "../../infrastructure/mediaStore";
 import { useTabStore } from "../../stores/useTabStore";
+import { useHydrationStore } from "../../stores/useHydrationStore";
 
 export function useNewTabController() {
   const tabState = useTabStore(
@@ -55,7 +66,8 @@ export function useNewTabController() {
         searchProvider: state.searchProvider,
         themeId: state.themeId,
         tiles: state.tiles,
-        wallpaper: state.wallpaper
+        wallpaper: state.wallpaper,
+        widgetOpacity: state.widgetOpacity
       })
     )
   );
@@ -70,9 +82,51 @@ export function useNewTabController() {
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [isSettingsDrawerOpen, setIsSettingsDrawerOpen] = useState(false);
   const [wallpaperMessage, setWallpaperMessage] = useState<string | null>(null);
+  const [shortcutIconMessage, setShortcutIconMessage] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [activeShortcutPage, setActiveShortcutPage] = useState(0);
   const gridRef = useRef<HTMLElement | null>(null);
+  const hasHydrated = useHydrationStore((state) => state.hasHydrated);
+  const hasStartedMediaMigration = useRef(false);
+  const wallpaperUploadInFlight = useRef(false);
+
+  useEffect(() => {
+    if (!shortcutDraft) {
+      setShortcutIconMessage(null);
+    }
+  }, [shortcutDraft]);
+
+  useEffect(() => {
+    if (!hasHydrated || hasStartedMediaMigration.current) {
+      return;
+    }
+
+    hasStartedMediaMigration.current = true;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const currentState = useTabStore.getState();
+        const migration = await migrateInlineMediaToAssets(currentState);
+        if (cancelled) {
+          return;
+        }
+
+        if (migration.state !== currentState) {
+          replaceTabState(migration.state);
+          await awaitPendingStorageWrite();
+        }
+      } catch (error) {
+        // Inline media still renders through the legacy fallback, so a failed
+        // migration should not block the new-tab page.
+        console.error("SnapTab could not move saved media into local asset storage.", error);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hasHydrated, replaceTabState]);
 
   useEffect(() => {
     function closeOverlays(event: KeyboardEvent) {
@@ -265,6 +319,7 @@ export function useNewTabController() {
   }
 
   function openEditShortcutDialog(shortcut: Shortcut, folderId: string | null = null) {
+    setShortcutIconMessage(null);
     setShortcutDraft({
       id: shortcut.id,
       folderId,
@@ -287,33 +342,73 @@ export function useNewTabController() {
     });
   }
 
-  function saveShortcut(event: FormEvent<HTMLFormElement>) {
+  async function saveShortcut(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (!shortcutDraft) {
       return;
     }
 
-    const nextShortcut = createShortcutFromDraft(shortcutDraft);
+    let draft = shortcutDraft;
+    let createdMediaId: string | null = null;
+
+    if (draft.iconImageDataUrl?.startsWith("data:")) {
+      try {
+        setShortcutIconMessage("Saving icon...");
+        const asset = await createImageAssetFromDataUrl(draft.iconImageDataUrl);
+        createdMediaId = asset.id;
+        draft = { ...draft, iconImageDataUrl: null, iconMediaId: asset.id };
+      } catch (error) {
+        setShortcutIconMessage(error instanceof Error ? error.message : "Could not save that image.");
+        return;
+      }
+    }
+
+    const nextShortcut = createShortcutFromDraft(draft);
     if (!nextShortcut) {
+      deleteMediaAssetQuietly(createdMediaId);
       return;
     }
 
-    const nextState = upsertShortcut(tabState, nextShortcut, shortcutDraft);
+    const previousTile = draft.id ? tabState.tiles[draft.id] : undefined;
+    const nextState = upsertShortcut(tabState, nextShortcut, draft);
     persistState(nextState);
-    if (!shortcutDraft.id && !shortcutDraft.folderId) {
+    if (!draft.id && !draft.folderId) {
       moveToTilePage(nextState, "shortcut", nextShortcut.id);
     }
+
+    const writeError = await awaitPendingStorageWrite();
+    if (writeError) {
+      replaceTabState(tabState);
+      await awaitPendingStorageWrite();
+      deleteMediaAssetQuietly(createdMediaId);
+      setShortcutIconMessage(getStorageWriteErrorMessage(writeError, "save the shortcut"));
+      return;
+    }
+
+    const previousMediaId = previousTile?.kind === "shortcut" ? previousTile.icon.imageMediaId : null;
+    if (previousMediaId && previousMediaId !== nextShortcut.icon.imageMediaId) {
+      deleteMediaAssetQuietly(previousMediaId);
+    }
+
+    setShortcutIconMessage(null);
     setShortcutDraft(null);
   }
 
-  function deleteShortcut() {
+  async function deleteShortcut() {
     if (!shortcutDraft?.id) {
       return;
     }
 
+    const tile = tabState.tiles[shortcutDraft.id];
+    const mediaId = tile?.kind === "shortcut" ? tile.icon.imageMediaId : null;
     persistState(deleteShortcutFromState(tabState, shortcutDraft));
     setShortcutDraft(null);
+
+    const writeError = await awaitPendingStorageWrite();
+    if (!writeError) {
+      deleteMediaAssetQuietly(mediaId);
+    }
   }
 
   async function saveFolder(event: FormEvent<HTMLFormElement>) {
@@ -360,45 +455,48 @@ export function useNewTabController() {
       return;
     }
 
-    if (!file.type.startsWith("image/")) {
-      setWallpaperMessage("Choose an image file.");
+    const isImage = file.type.startsWith("image/");
+    const isVideo = file.type.startsWith("video/");
+    if (!isImage && !isVideo) {
+      setWallpaperMessage("Choose an image or video file.");
       return;
     }
+
+    if (wallpaperUploadInFlight.current) {
+      return;
+    }
+
+    wallpaperUploadInFlight.current = true;
+    const previousWallpaper = tabState.wallpaper;
+    let createdMediaId: string | null = null;
 
     try {
-      setWallpaperMessage("Saving wallpaper...");
-      const wallpaperDataUrl = await readFileAsDataUrl(file);
-      setWallpaper({
-        ...tabState.wallpaper,
-        type: "dataUrl",
-        value: wallpaperDataUrl
-      });
-      setWallpaperMessage("Wallpaper saved.");
-    } catch {
-      setWallpaperMessage("Could not save. Try a smaller image or GIF.");
-    }
-  }
+      setWallpaperMessage(isVideo ? "Saving video wallpaper..." : "Saving wallpaper...");
+      const asset = isVideo
+        ? await createVideoAssetFromFile(file)
+        : await createImageAssetFromDataUrl(await readImageFileAsDataUrl(file, wallpaperImageConstraints));
+      createdMediaId = asset.id;
+      setWallpaper(wallpaperAssetInput(asset, previousWallpaper));
 
-  async function uploadShortcutIcon(file: File | null) {
-    if (!file || !shortcutDraft) {
-      return;
-    }
+      const writeError = await awaitPendingStorageWrite();
+      if (writeError) {
+        setWallpaper(previousWallpaper);
+        await awaitPendingStorageWrite();
+        deleteMediaAssetQuietly(createdMediaId);
+        setWallpaperMessage(getWallpaperSaveErrorMessage(writeError));
+        return;
+      }
 
-    if (!file.type.startsWith("image/")) {
-      return;
+      if (previousWallpaper.mediaId && previousWallpaper.mediaId !== createdMediaId) {
+        deleteMediaAssetQuietly(previousWallpaper.mediaId);
+      }
+      setWallpaperMessage(isVideo ? "Video wallpaper saved." : "Wallpaper saved.");
+    } catch (error) {
+      deleteMediaAssetQuietly(createdMediaId);
+      setWallpaperMessage(error instanceof Error ? error.message : "Could not save. Try a smaller file.");
+    } finally {
+      wallpaperUploadInFlight.current = false;
     }
-
-    const iconDataUrl = await readFileAsDataUrl(file);
-    setShortcutDraft((currentDraft) =>
-      currentDraft
-        ? {
-            ...currentDraft,
-            iconImageDataUrl: iconDataUrl,
-            iconMediaId: currentDraft.iconMediaId,
-            brandIconId: null
-          }
-        : currentDraft
-    );
   }
 
   function chooseRecommendedIcon(icon: BrandIcon) {
@@ -409,14 +507,25 @@ export function useNewTabController() {
     setShortcutDraft(applyRecommendedIcon(shortcutDraft, icon));
   }
 
-  function resetWallpaper() {
+  async function resetWallpaper() {
+    const previousWallpaper = tabState.wallpaper;
     setWallpaper({
       type: "none",
       value: null,
       mediaId: null,
-      dim: tabState.wallpaper.dim,
-      blur: tabState.wallpaper.blur
+      dim: previousWallpaper.dim,
+      blur: previousWallpaper.blur
     });
+
+    const writeError = await awaitPendingStorageWrite();
+    if (writeError) {
+      setWallpaper(previousWallpaper);
+      await awaitPendingStorageWrite();
+      setWallpaperMessage(getWallpaperSaveErrorMessage(writeError));
+      return;
+    }
+
+    deleteMediaAssetQuietly(previousWallpaper.mediaId);
     setWallpaperMessage("Wallpaper reset.");
   }
 
@@ -427,17 +536,43 @@ export function useNewTabController() {
     });
   }
 
-  function exportBackup() {
-    const backupBlob = new Blob([JSON.stringify(tabState, null, 2)], {
-      type: "application/json"
-    });
-    const objectUrl = URL.createObjectURL(backupBlob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = `snaptab-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(objectUrl);
-    setBackupMessage("Backup exported.");
+  function changeWidgetOpacity(value: number) {
+    const opacity = Math.min(100, Math.max(0, Math.round(value)));
+    updateTabState((state) =>
+      produce(state, (draft) => {
+        draft.widgetOpacity = opacity;
+        for (const widget of Object.values(draft.canvas.widgets)) {
+          widget.settings.visual.backgroundOpacity = opacity;
+        }
+        draft.canvas.widgets.search.settings.opacity = opacity;
+      })
+    );
+  }
+
+  async function exportBackup() {
+    try {
+      setBackupMessage("Preparing backup...");
+      const { state, skippedVideo, missingAssets } = await materializeBackupState(tabState);
+      const backupBlob = new Blob([JSON.stringify(state, null, 2)], {
+        type: "application/json"
+      });
+      const objectUrl = URL.createObjectURL(backupBlob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = `snaptab-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(objectUrl);
+
+      if (skippedVideo) {
+        setBackupMessage("Backup exported. Video wallpapers are not included in JSON backups.");
+      } else if (missingAssets > 0) {
+        setBackupMessage("Backup exported without some media that could not be read.");
+      } else {
+        setBackupMessage("Backup exported.");
+      }
+    } catch (error) {
+      setBackupMessage(error instanceof Error ? error.message : "Could not export the backup.");
+    }
   }
 
   async function importBackup(file: File | null) {
@@ -448,19 +583,31 @@ export function useNewTabController() {
     try {
       const backupText = await file.text();
       const parsedBackup = JSON.parse(backupText) as unknown;
-      const nextState = parseTabStateBackup(parsedBackup);
-      const shouldReplace = window.confirm(`${describeBackupReplacement(nextState)} Continue?`);
+      const importedState = parseTabStateBackup(parsedBackup);
+      const shouldReplace = window.confirm(`${describeBackupReplacement(importedState)} Continue?`);
 
       if (!shouldReplace) {
         setBackupMessage("Import cancelled.");
         return;
       }
 
-      persistState(nextState);
+      const migration = await migrateInlineMediaToAssets(importedState);
+      persistState(migration.state);
+      const writeError = await awaitPendingStorageWrite();
+      if (writeError) {
+        setBackupMessage(getStorageWriteErrorMessage(writeError, "import the backup"));
+        return;
+      }
+
+      await cleanupOrphanMedia(useTabStore.getState());
       setActiveFolderId(null);
       setShortcutDraft(null);
       setFolderDraft(null);
-      setBackupMessage("Backup imported.");
+      setBackupMessage(
+        migration.failedCount > 0
+          ? "Backup imported, but some media could not be saved."
+          : "Backup imported."
+      );
     } catch (error) {
       setBackupMessage(getBackupImportErrorMessage(error));
     }
@@ -482,6 +629,7 @@ export function useNewTabController() {
     changeShortcutGridWidgetSetting,
     changeTheme,
     changeWallpaperSetting,
+    changeWidgetOpacity,
     changeWeatherWidgetSettings,
     chooseRecommendedIcon,
     deleteFolder,
@@ -496,6 +644,7 @@ export function useNewTabController() {
     openEditFolderDialog,
     openEditShortcutDialog,
     shortcutDraft,
+    shortcutIconMessage,
     shortcutIconRecommendations,
     resetWallpaper,
     renameFolder,
@@ -510,9 +659,36 @@ export function useNewTabController() {
     setWidgetEnabled,
     tabState,
     topLevelTiles,
-    uploadShortcutIcon,
     updateWidgetPlacement,
     uploadWallpaper,
     wallpaperMessage
   };
+}
+
+function getWallpaperSaveErrorMessage(error: Error) {
+  const message = error.message.toLowerCase();
+  if (message.includes("quota")) {
+    return "Browser storage is full. Try a smaller file or remove an existing one.";
+  }
+
+  return `Could not save the wallpaper: ${error.message}`;
+}
+
+function getStorageWriteErrorMessage(error: Error, action: string) {
+  const message = error.message.toLowerCase();
+  if (message.includes("quota")) {
+    return "Browser storage is full. Remove some media or shortcuts and try again.";
+  }
+
+  return `Could not ${action}: ${error.message}`;
+}
+
+function deleteMediaAssetQuietly(mediaId: string | null | undefined) {
+  if (!mediaId) {
+    return;
+  }
+
+  void deleteMediaAsset(mediaId).catch(() => {
+    // Orphaned media is harmless; the UI only reads ids referenced by state.
+  });
 }

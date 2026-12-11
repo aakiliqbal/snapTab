@@ -1,4 +1,5 @@
 import type { TabState } from "../../domain/tabState";
+import { useWallpaperSource } from "../media";
 
 type WallpaperSettingsSectionProps = {
   changeWallpaperSetting: (key: "dim" | "blur", value: number) => void;
@@ -15,13 +16,17 @@ export function WallpaperSettingsSection({
   uploadWallpaper,
   wallpaperMessage
 }: WallpaperSettingsSectionProps) {
+  const wallpaperSource = useWallpaperSource(wallpaper);
+
   return (
     <section className="settings-group">
       <h2>Wallpaper</h2>
       <div className="wallpaper-preview">
         <div className="wallpaper-preview-image" aria-hidden="true">
-          {wallpaper.type === "dataUrl" && wallpaper.value ? (
-            <img src={wallpaper.value} alt="" />
+          {wallpaperSource?.kind === "image" ? (
+            <img src={wallpaperSource.url} alt="" />
+          ) : wallpaperSource?.kind === "video" ? (
+            <video src={wallpaperSource.url} autoPlay loop muted playsInline />
           ) : null}
         </div>
       </div>
@@ -51,7 +56,7 @@ export function WallpaperSettingsSection({
         <label className="upload-button" aria-label="Upload wallpaper">
           Upload
           <input
-            accept="image/*"
+            accept="image/*,video/mp4,video/webm,video/ogg"
             type="file"
             onChange={(event) => {
               uploadWallpaper(event.target.files?.[0] ?? null);
@@ -63,6 +68,9 @@ export function WallpaperSettingsSection({
           Reset
         </button>
       </div>
+      <p className="launcher-message">
+        Images (JPG, PNG, WebP, GIF) up to 4K. Videos (MP4, WebM, Ogg) up to 60 seconds.
+      </p>
       {wallpaperMessage ? <p className="launcher-message">{wallpaperMessage}</p> : null}
     </section>
   );

@@ -1,4 +1,4 @@
-import { CSSProperties, WheelEvent, useEffect, useMemo, useRef, type RefObject } from "react";
+import { CSSProperties, useEffect, useMemo, useRef, type RefObject } from "react";
 import type { DropAction } from "../../../domain/dropActions";
 import type { ResolvedTopLevelTile } from "../../../domain/tabOperations";
 import type { Shortcut, TabState } from "../../../domain/tabState";
@@ -50,6 +50,7 @@ export function ShortcutGridWidget({
 }: ShortcutGridWidgetProps) {
   const wheelDeltaRef = useRef(0);
   const wheelLockUntilRef = useRef(0);
+  const widgetElementRef = useRef<HTMLDivElement | null>(null);
   const { activeShortcutPageIndex, gridLayout, pageCapacity, pageCount, visibleShortcutPageItems } = useMemo(
     () => deriveShortcutGridWidgetModel({ activeShortcutPage, canvasMetrics, settings, tabState, topLevelTiles, widgetPlacement }),
     [
@@ -96,6 +97,17 @@ export function ShortcutGridWidget({
     }
   }, [activeShortcutPage, pageCount, setActiveShortcutPage]);
 
+  useEffect(() => {
+    const element = widgetElementRef.current;
+    if (!element) {
+      return;
+    }
+
+    const onWheel = (event: WheelEvent) => handleShortcutWheel(event);
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  });
+
   function moveShortcutPage(direction: 1 | -1) {
     setActiveShortcutPage((current) => {
       if (direction > 0) {
@@ -106,7 +118,7 @@ export function ShortcutGridWidget({
     });
   }
 
-  function handleShortcutWheel(event: WheelEvent<HTMLDivElement>) {
+  function handleShortcutWheel(event: WheelEvent) {
     if (isCanvasEditMode || hasOverlayOpen || pageCount <= 1 || isTextEntryControl(event.target)) {
       return;
     }
@@ -130,7 +142,7 @@ export function ShortcutGridWidget({
   return (
     <div
       className={`shortcut-grid-widget widget-surface${settings.showPageDots && pageCount > 1 ? "" : " no-page-dots"}`}
-      onWheel={handleShortcutWheel}
+      ref={widgetElementRef}
       style={layoutStyle}
     >
       <ShortcutGrid
@@ -143,6 +155,7 @@ export function ShortcutGridWidget({
         onEditShortcut={onEditShortcut}
         onSetActiveFolderId={onSetActiveFolderId}
         onSetActiveShortcutPage={setActiveShortcutPage}
+        openInNewTab={settings.openInNewTab}
         pageCapacity={pageCapacity}
         pageCount={pageCount}
         showLabels={settings.showLabels}

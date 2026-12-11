@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AlertTriangle, LoaderCircle, RefreshCw, Rss } from "lucide-react";
 import type { RssWidgetSettings } from "../../../domain/canvas";
 import type { RssItem } from "../../../domain/rss";
+import { requestPermissionsForUrls } from "../../../infrastructure/feedFetch";
 import { getWidgetSurfaceStyle } from "../widgetSurface";
 import { fetchRssItems, type RssFeedFailure } from "./rssService";
 
@@ -87,12 +88,27 @@ export function RssWidget({ settings }: RssWidgetProps) {
   }
 
   if (status.type === "error") {
+    const needsPermission = status.failures.some((failure) => failure.message.toLowerCase().includes("does not have permission"));
     return (
       <section className="rss-widget widget-surface rss-widget-error" aria-label="Snap Feed error" style={surfaceStyle}>
         <AlertTriangle aria-hidden="true" />
         <div>
           <strong>Snap Feed unavailable</strong>
           <span>{status.failures[0]?.message ?? "Feeds could not be loaded."}</span>
+          {needsPermission ? (
+            <button
+              onClick={() => {
+                void requestPermissionsForUrls(settings.feeds.map((feed) => feed.url)).then((permissions) => {
+                  if (permissions.granted > 0) {
+                    refreshFeeds();
+                  }
+                });
+              }}
+              type="button"
+            >
+              Grant feed access
+            </button>
+          ) : null}
         </div>
       </section>
     );

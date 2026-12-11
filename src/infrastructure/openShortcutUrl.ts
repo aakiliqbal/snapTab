@@ -1,4 +1,9 @@
-export function openShortcutUrl(url: string) {
+export function openShortcutUrl(url: string, openInNewTab = true) {
+  if (!openInNewTab) {
+    window.location.assign(url);
+    return;
+  }
+
   const tabs = typeof chrome !== "undefined" ? chrome.tabs : undefined;
 
   if (!tabs?.create) {

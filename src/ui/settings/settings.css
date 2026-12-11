@@ -201,7 +201,8 @@
   background: rgba(0, 0, 0, var(--wallpaper-dim));
 }
 
-.wallpaper-preview-image img {
+.wallpaper-preview-image img,
+.wallpaper-preview-image video {
   width: 100%;
   height: 100%;
   object-fit: cover;

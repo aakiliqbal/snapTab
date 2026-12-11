@@ -90,12 +90,14 @@ export type TabState = {
   themeId: ThemeId;
   canvas: CanvasState;
   wallpaper: {
-    type: "none" | "dataUrl";
+    type: "none" | "dataUrl" | "image" | "video";
     value: string | null;
     mediaId: string | null;
     dim: number;
     blur: number;
   };
+  /** Global opacity multiplier (0-100) applied to every widget background. */
+  widgetOpacity: number;
   tiles: Record<TileId, Tile>;
   pages: ShortcutPage[];
 };
@@ -266,6 +268,7 @@ export const defaultTabState: TabState = {
   themeId: defaultThemeId,
   canvas: defaultCanvasState,
   wallpaper: defaultWallpaper,
+  widgetOpacity: 100,
   tiles: Object.fromEntries([...defaultShortcutTiles, defaultFolder].map((tile) => [tile.id, tile])),
   pages: [
     {
@@ -363,10 +366,7 @@ export function migrateLegacyTabState(value: Partial<LegacyTabState> | null | un
       gridLayout: normalizeGridLayout(value.layout?.gridLayout, value.layout)
     },
     canvas: normalizeCanvasState(value.canvas, value),
-    wallpaper: {
-      ...defaultTabState.wallpaper,
-      ...(value.wallpaper ?? {})
-    },
+    wallpaper: normalizeWallpaper(value.wallpaper),
     tiles,
     pages: [{ id: "page-1", tileIds }]
   });
@@ -388,13 +388,35 @@ export function normalizeTabState(value: Partial<TabState>): TabState {
       gridLayout: normalizeGridLayout(value.layout?.gridLayout, value.layout)
     },
     canvas: normalizeCanvasState(value.canvas, value),
-    wallpaper: {
-      ...defaultTabState.wallpaper,
-      ...(value.wallpaper ?? {})
-    },
+    wallpaper: normalizeWallpaper(value.wallpaper),
+    widgetOpacity: clampInteger(value.widgetOpacity, 0, 100, defaultTabState.widgetOpacity),
     tiles,
     pages
   };
+}
+
+function normalizeWallpaper(value: unknown): TabState["wallpaper"] {
+  const record = isRecord(value) ? value : {};
+  const dim = clampInteger(record.dim, 0, 80, defaultTabState.wallpaper.dim);
+  const blur = clampInteger(record.blur, 0, 24, defaultTabState.wallpaper.blur);
+  const mediaId = typeof record.mediaId === "string" && record.mediaId ? record.mediaId : null;
+  const dataUrl = typeof record.value === "string" && record.value ? record.value : null;
+
+  if (record.type === "dataUrl" && dataUrl) {
+    return { type: "dataUrl", value: dataUrl, mediaId, dim, blur };
+  }
+
+  if ((record.type === "image" || record.type === "video") && mediaId) {
+    return { type: record.type, value: null, mediaId, dim, blur };
+  }
+
+  // A legacy inline wallpaper whose value was cleared but whose asset survived
+  // can still be rendered as an image.
+  if (record.type === "dataUrl" && mediaId) {
+    return { type: "image", value: null, mediaId, dim, blur };
+  }
+
+  return { type: "none", value: null, mediaId: null, dim, blur };
 }
 
 export function normalizeCanvasState(value: unknown, fallbackState?: Partial<TabState> | Partial<LegacyTabState>): CanvasState {
@@ -514,6 +536,7 @@ function normalizeShortcutGridWidget(
       iconSize: clampInteger(settings.iconSize, 50, 220, fallback.settings.iconSize),
       columnSpacing: clampInteger(settings.columnSpacing, 0, 100, fallback.settings.columnSpacing),
       lineSpacing: clampInteger(settings.lineSpacing, 0, 100, fallback.settings.lineSpacing),
+      openInNewTab: typeof settings.openInNewTab === "boolean" ? settings.openInNewTab : fallback.settings.openInNewTab,
       showLabels: typeof settings.showLabels === "boolean" ? settings.showLabels : fallback.settings.showLabels,
       showPageDots: typeof settings.showPageDots === "boolean" ? settings.showPageDots : fallback.settings.showPageDots,
       visual: normalizeWidgetVisualSettings(settings.visual, fallback.settings.visual)

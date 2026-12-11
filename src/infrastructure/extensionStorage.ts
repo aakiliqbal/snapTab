@@ -5,28 +5,69 @@ type ExtensionStateStorageOptions = {
   getSchemaVersion: (value: Record<string, unknown>) => number;
 };
 
+const readTimeoutMs = 10_000;
+
+let pendingWrite: Promise<void> = Promise.resolve();
+let lastWriteError: Error | null = null;
+
 export function createExtensionStateStorage({ legacyStorageKey, getSchemaVersion }: ExtensionStateStorageOptions): StateStorage {
   return {
     getItem: async (key) => {
       const chromeLocal = getChromeLocalStorage();
 
       if (chromeLocal) {
-        return new Promise((resolve) => {
-          chromeLocal.get([key, legacyStorageKey], (items) => {
-            const value = items[key] ?? items[legacyStorageKey];
-            if (!value) {
-              resolve(null);
+        return new Promise((resolve, reject) => {
+          let settled = false;
+          let timeout: ReturnType<typeof setTimeout>;
+
+          const finish = (action: () => void) => {
+            if (settled) {
               return;
             }
 
-            const parsed = typeof value === "string" ? parseStorageValue(value) : toRecord(value);
-            if (isZustandStorageValue(parsed)) {
-              resolve(JSON.stringify(parsed));
-              return;
-            }
+            settled = true;
+            clearTimeout(timeout);
+            action();
+          };
 
-            resolve(JSON.stringify({ state: parsed, version: getSchemaVersion(parsed) }));
-          });
+          timeout = setTimeout(() => {
+            finish(() => reject(new Error("Reading SnapTab data timed out. Try reloading the page.")));
+          }, readTimeoutMs);
+
+          try {
+            chromeLocal.get([key, legacyStorageKey], (items) => {
+              const error = getChromeRuntime()?.lastError;
+              if (error) {
+                finish(() => reject(new Error(error.message ?? "Chrome storage read failed")));
+                return;
+              }
+
+              if (!items || typeof items !== "object") {
+                finish(() => reject(new Error("Chrome storage returned no data.")));
+                return;
+              }
+
+              try {
+                const value = items[key] ?? items[legacyStorageKey];
+                if (!value) {
+                  finish(() => resolve(null));
+                  return;
+                }
+
+                const parsed = typeof value === "string" ? parseStorageValue(value) : toRecord(value);
+                if (isZustandStorageValue(parsed)) {
+                  finish(() => resolve(JSON.stringify(parsed)));
+                  return;
+                }
+
+                finish(() => resolve(JSON.stringify({ state: parsed, version: getSchemaVersion(parsed) })));
+              } catch (error) {
+                finish(() => reject(toError(error, "Chrome storage read failed")));
+              }
+            });
+          } catch (error) {
+            finish(() => reject(toError(error, "Chrome storage read failed")));
+          }
         });
       }
 
@@ -42,21 +83,33 @@ export function createExtensionStateStorage({ legacyStorageKey, getSchemaVersion
       const chromeLocal = getChromeLocalStorage();
 
       if (chromeLocal) {
-        await new Promise<void>((resolve, reject) => {
-          chromeLocal.set({ [key]: value }, () => {
-            const error = typeof chrome !== "undefined" ? chrome.runtime?.lastError : undefined;
-            if (error) {
-              reject(new Error(error.message ?? "Chrome storage write failed"));
-              return;
-            }
+        const write = new Promise<void>((resolve, reject) => {
+          try {
+            chromeLocal.set({ [key]: value }, () => {
+              const error = getChromeRuntime()?.lastError;
+              if (error) {
+                reject(new Error(error.message ?? "Chrome storage write failed"));
+                return;
+              }
 
-            resolve();
-          });
+              resolve();
+            });
+          } catch (error) {
+            reject(toError(error, "Chrome storage write failed"));
+          }
         });
+
+        // Zustand persist does not await setItem(), so an unhandled rejection here would
+        // be invisible to the UI. Track the error and let callers await it instead.
+        await trackWrite(write);
         return;
       }
 
-      window.localStorage.setItem(key, value);
+      await trackWrite(
+        Promise.resolve().then(() => {
+          window.localStorage.setItem(key, value);
+        })
+      );
     },
     removeItem: async (key) => {
       const chromeLocal = getChromeLocalStorage();
@@ -65,7 +118,7 @@ export function createExtensionStateStorage({ legacyStorageKey, getSchemaVersion
       if (remove) {
         await new Promise<void>((resolve, reject) => {
           remove([key], () => {
-            const error = typeof chrome !== "undefined" ? chrome.runtime?.lastError : undefined;
+            const error = getChromeRuntime()?.lastError;
             if (error) {
               reject(new Error(error.message ?? "Chrome storage remove failed"));
               return;
@@ -82,8 +135,34 @@ export function createExtensionStateStorage({ legacyStorageKey, getSchemaVersion
   };
 }
 
+export async function awaitPendingStorageWrite(): Promise<Error | null> {
+  await pendingWrite;
+  return lastWriteError;
+}
+
+function trackWrite(write: Promise<void>) {
+  pendingWrite = write.then(
+    () => {
+      lastWriteError = null;
+    },
+    (error: unknown) => {
+      lastWriteError = toError(error, "SnapTab could not save your changes.");
+    }
+  );
+
+  return pendingWrite;
+}
+
+function getChromeRuntime() {
+  return typeof chrome !== "undefined" ? chrome?.runtime : undefined;
+}
+
 export function getChromeLocalStorage() {
-  return typeof chrome !== "undefined" ? chrome.storage?.local : undefined;
+  return typeof chrome !== "undefined" ? chrome?.storage?.local : undefined;
+}
+
+function toError(error: unknown, fallback: string) {
+  return error instanceof Error ? error : new Error(fallback);
 }
 
 function parseStorageValue(value: string): Record<string, unknown> {

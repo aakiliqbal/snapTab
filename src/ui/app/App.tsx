@@ -1,10 +1,12 @@
-import { CSSProperties, Suspense, lazy, useEffect, useState } from "react";
+import { CSSProperties, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { getThemePreset } from "../../domain/themes";
 import { subscribeToExternalTabStateChanges, useTabStore } from "../../stores/useTabStore";
+import { useHydrationStore } from "../../stores/useHydrationStore";
 import type { DragSource } from "../drag/dragModel";
 import { CanvasWidgetHost } from "../canvas";
 import { useNewTabController } from "./useNewTabController";
 import { useCanvasMetrics } from "../canvas";
+import { useWallpaperSource } from "../media";
 
 const SettingsDrawer = lazy(() => import("../settings/SettingsDrawer").then((module) => ({ default: module.SettingsDrawer })));
 const FolderModal = lazy(() => import("../modals/FolderModal").then((module) => ({ default: module.FolderModal })));
@@ -13,10 +15,12 @@ const FolderPanel = lazy(() => import("../widgets/shortcut-grid/FolderPanel").th
 
 export function App() {
   const controller = useNewTabController();
-  const hasHydrated = useTabStore((state) => state.hasHydrated);
+  const hasHydrated = useHydrationStore((state) => state.hasHydrated);
+  const hydrationError = useHydrationStore((state) => state.hydrationError);
   const [query, setQuery] = useState("");
   const [isCanvasEditMode, setIsCanvasEditMode] = useState(false);
   const [outgoingDragSource, setOutgoingDragSource] = useState<DragSource | null>(null);
+  const wallpaperVideoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => subscribeToExternalTabStateChanges(), []);
 
@@ -25,6 +29,33 @@ export function App() {
   const searchWidget = tabState.canvas.widgets.search;
   const searchSettings = searchWidget.settings;
   const theme = getThemePreset(tabState.themeId);
+  const wallpaperSource = useWallpaperSource(tabState.wallpaper);
+
+  useEffect(() => {
+    if (wallpaperSource?.kind !== "video") {
+      return;
+    }
+
+    const video = wallpaperVideoRef.current;
+    if (!video) {
+      return;
+    }
+
+    const syncPlayback = () => {
+      if (document.visibilityState === "hidden") {
+        video.pause();
+        return;
+      }
+
+      void video.play().catch(() => {
+        // Autoplay can be blocked; the poster/first frame remains visible.
+      });
+    };
+
+    document.addEventListener("visibilitychange", syncPlayback);
+    syncPlayback();
+    return () => document.removeEventListener("visibilitychange", syncPlayback);
+  }, [wallpaperSource?.kind, wallpaperSource?.url]);
 
   const searchBoxHeight = Math.max(44, searchWidget.placement.height * canvasMetrics.cellHeight);
   const searchBoxRoundness = Math.min(100, Math.max(0, searchSettings.radius));
@@ -44,6 +75,28 @@ export function App() {
     "--wallpaper-blur": `${tabState.wallpaper.blur}px`
   } as CSSProperties;
 
+  if (hydrationError) {
+    return (
+      <main className="new-tab loading">
+        <section className="loading-panel" role="alert">
+          <h1>SnapTab could not load your saved data</h1>
+          <p>{hydrationError}</p>
+          <p>Your existing data has not been changed.</p>
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              useHydrationStore.getState().resetHydration();
+              void useTabStore.persist.rehydrate();
+            }}
+          >
+            Try again
+          </button>
+        </section>
+      </main>
+    );
+  }
+
   if (!hasHydrated) {
     return <main className="new-tab loading">Loading</main>;
   }
@@ -51,8 +104,18 @@ export function App() {
   return (
     <main className="new-tab" data-theme={theme.id} style={layoutStyle}>
       <div className="wallpaper" aria-hidden="true">
-        {tabState.wallpaper.type === "dataUrl" && tabState.wallpaper.value ? (
-          <img className="wallpaper-media" src={tabState.wallpaper.value} alt="" />
+        {wallpaperSource?.kind === "image" ? (
+          <img className="wallpaper-media" src={wallpaperSource.url} alt="" />
+        ) : wallpaperSource?.kind === "video" ? (
+          <video
+            className="wallpaper-media"
+            ref={wallpaperVideoRef}
+            src={wallpaperSource.url}
+            autoPlay
+            loop
+            muted
+            playsInline
+          />
         ) : null}
       </div>
 
@@ -98,6 +161,7 @@ export function App() {
             backupMessage={controller.backupMessage}
             changeTheme={controller.changeTheme}
             changeWallpaperSetting={controller.changeWallpaperSetting}
+            changeWidgetOpacity={controller.changeWidgetOpacity}
             close={() => controller.setIsSettingsDrawerOpen(false)}
             exportBackup={controller.exportBackup}
             importBackup={controller.importBackup}
@@ -105,6 +169,7 @@ export function App() {
             uploadWallpaper={controller.uploadWallpaper}
             wallpaper={tabState.wallpaper}
             wallpaperMessage={controller.wallpaperMessage}
+            widgetOpacity={tabState.widgetOpacity}
           />
         ) : null}
 
@@ -132,7 +197,7 @@ export function App() {
             onClose={() => controller.setShortcutDraft(null)}
             onDelete={() => void controller.deleteShortcut()}
             onSave={controller.saveShortcut}
-            onUploadIcon={(file) => void controller.uploadShortcutIcon(file)}
+            iconMessage={controller.shortcutIconMessage}
           />
         ) : null}
 

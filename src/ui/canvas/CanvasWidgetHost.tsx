@@ -88,7 +88,6 @@ export function CanvasWidgetHost({
 
           return (
             <WidgetFrame
-              centerSnapAxes={definition.centerSnapAxes}
               editMode={isCanvasEditMode}
               enabled={widget.enabled}
               key={definition.type}

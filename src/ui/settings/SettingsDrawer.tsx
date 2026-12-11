@@ -3,11 +3,13 @@ import type { ThemeId } from "../../domain/themes";
 import { BackupSettingsSection } from "./BackupSettingsSection";
 import { ThemeSettingsSection } from "./ThemeSettingsSection";
 import { WallpaperSettingsSection } from "./WallpaperSettingsSection";
+import { WidgetSettingsSection } from "./WidgetSettingsSection";
 
 type SettingsDrawerProps = {
   backupMessage: string | null;
   changeTheme: (themeId: ThemeId) => void;
   changeWallpaperSetting: (key: "dim" | "blur", value: number) => void;
+  changeWidgetOpacity: (value: number) => void;
   close: () => void;
   exportBackup: () => void;
   importBackup: (file: File | null) => void;
@@ -16,12 +18,14 @@ type SettingsDrawerProps = {
   wallpaper: TabState["wallpaper"];
   uploadWallpaper: (file: File | null) => void;
   wallpaperMessage: string | null;
+  widgetOpacity: number;
 };
 
 export function SettingsDrawer({
   backupMessage,
   changeTheme,
   changeWallpaperSetting,
+  changeWidgetOpacity,
   close,
   exportBackup,
   importBackup,
@@ -29,7 +33,8 @@ export function SettingsDrawer({
   activeThemeId,
   wallpaper,
   uploadWallpaper,
-  wallpaperMessage
+  wallpaperMessage,
+  widgetOpacity
 }: SettingsDrawerProps) {
   return (
     <div
@@ -62,6 +67,7 @@ export function SettingsDrawer({
               wallpaperMessage={wallpaperMessage}
             />
             <ThemeSettingsSection activeThemeId={activeThemeId} changeTheme={changeTheme} />
+            <WidgetSettingsSection changeWidgetOpacity={changeWidgetOpacity} widgetOpacity={widgetOpacity} />
             <BackupSettingsSection backupMessage={backupMessage} exportBackup={exportBackup} importBackup={importBackup} />
           </section>
         </div>

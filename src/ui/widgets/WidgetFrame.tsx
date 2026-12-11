@@ -15,24 +15,14 @@ type WidgetFrameProps = {
   onMove: (placement: WidgetPlacement) => void;
   onResize: (placement: WidgetPlacement) => void;
   placement: WidgetPlacement;
-  centerSnapAxes?: CenterSnapAxes;
   resizeAxis?: "both" | "horizontal";
   onWidgetContextMenu?: (widgetId: WidgetId, event: React.MouseEvent<HTMLElement>) => void;
   widgetId: WidgetId;
 };
 
 type ResizeDirection = "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
-type CenterSnapAxes = { x: boolean; y: boolean };
-
-type AlignmentGuide = {
-  axis: "x" | "y";
-  label: string;
-  position: number;
-};
-
 export function WidgetFrame({
   children,
-  centerSnapAxes = { x: true, y: true },
   editMode,
   enabled,
   label,
@@ -72,8 +62,6 @@ export function WidgetFrame({
     height: `${Math.max(displayPlacement.height * metrics.cellHeight, contentHeight ?? 0)}px`,
     zIndex: displayPlacement.zIndex
   } as CSSProperties;
-  const alignmentGuides = isInteracting ? getAlignmentGuides(displayPlacement, metrics, centerSnapAxes) : [];
-  const cornerLabel = getCornerLabel(alignmentGuides);
 
   function startMove(event: React.PointerEvent<HTMLElement>) {
     if (!editMode || event.button !== 0) {
@@ -88,15 +76,11 @@ export function WidgetFrame({
     activePointerCleanupRef.current?.();
 
     function handlePointerMove(moveEvent: PointerEvent) {
-      const nextPlacement = snapPlacementToCenterGuides(
-        clampDisplayPlacement({
+      const nextPlacement = clampDisplayPlacement({
           ...startPlacement,
           x: startPlacement.x + (moveEvent.clientX - startX) / metrics.cellWidth,
           y: startPlacement.y + (moveEvent.clientY - startY) / metrics.cellHeight
-        }, metrics),
-        metrics,
-        centerSnapAxes
-      );
+        }, metrics);
       setDisplayPlacement(nextPlacement);
       schedulePersist(nextPlacement, onMove);
     }
@@ -133,18 +117,11 @@ export function WidgetFrame({
     activePointerCleanupRef.current?.();
 
     function handlePointerMove(moveEvent: PointerEvent) {
-      const nextPlacement = snapPlacementToCenterGuides(
-        resizePlacement(startPlacement, direction, resizeAxis, {
+      const nextPlacement = resizePlacement(startPlacement, direction, resizeAxis, {
           dx: (moveEvent.clientX - startX) / metrics.cellWidth,
           dy: (moveEvent.clientY - startY) / metrics.cellHeight,
           metrics
-        }),
-        metrics,
-        {
-          x: centerSnapAxes.x && (direction.includes("e") || direction.includes("w")),
-          y: centerSnapAxes.y && resizeAxis === "both" && (direction.includes("n") || direction.includes("s"))
-        }
-      );
+        });
       setDisplayPlacement(nextPlacement);
       schedulePersist(nextPlacement, onResize);
     }
@@ -168,16 +145,6 @@ export function WidgetFrame({
 
   return (
     <>
-      {alignmentGuides.map((guide) => (
-        <div
-          className={`canvas-alignment-guide ${guide.axis === "x" ? "vertical" : "horizontal"}`}
-          key={`${guide.axis}-${guide.label}`}
-          style={guide.axis === "x" ? { left: guide.position } : { top: guide.position }}
-        >
-          <span>{guide.label}</span>
-        </div>
-      ))}
-      {cornerLabel ? <div className="canvas-corner-guide-label">{cornerLabel}</div> : null}
       <article
         className={`widget-frame${editMode ? " editing" : ""}${enabled ? "" : " disabled"}`}
         data-widget-id={widgetId}
@@ -336,81 +303,4 @@ function clampDisplayPlacement(placement: WidgetPlacement, metrics: CanvasMetric
     width,
     height
   };
-}
-
-export function snapPlacementToCenterGuides(
-  placement: WidgetPlacement,
-  metrics: CanvasMetrics,
-  axes: CenterSnapAxes = { x: true, y: true }
-): WidgetPlacement {
-  const threshold = 0.35;
-  const canvasCenterX = metrics.columns / 2;
-  const canvasCenterY = metrics.rows / 2;
-  const widgetCenterX = placement.x + placement.width / 2;
-  const widgetCenterY = placement.y + placement.height / 2;
-
-  return clampDisplayPlacement(
-    {
-      ...placement,
-      x: axes.x && Math.abs(widgetCenterX - canvasCenterX) <= threshold ? canvasCenterX - placement.width / 2 : placement.x,
-      y: axes.y && Math.abs(widgetCenterY - canvasCenterY) <= threshold ? canvasCenterY - placement.height / 2 : placement.y
-    },
-    metrics
-  );
-}
-
-function getAlignmentGuides(placement: WidgetPlacement, metrics: CanvasMetrics, centerSnapAxes: CenterSnapAxes): AlignmentGuide[] {
-  // Guides are intentionally fuzzy so fractional Widget Placement still snaps visually near edges/center.
-  const threshold = 0.35;
-  const xCandidates = [
-    { label: "Left", value: placement.x, target: 0, position: 0 },
-    {
-      label: "Center",
-      value: placement.x + placement.width / 2,
-      target: metrics.columns / 2,
-      position: (metrics.columns * metrics.cellWidth) / 2,
-      enabled: centerSnapAxes.x
-    },
-    {
-      label: "Right",
-      value: placement.x + placement.width,
-      target: metrics.columns,
-      position: metrics.columns * metrics.cellWidth
-    }
-  ];
-  const yCandidates = [
-    { label: "Top", value: placement.y, target: 0, position: 0 },
-    {
-      label: "Middle",
-      value: placement.y + placement.height / 2,
-      target: metrics.rows / 2,
-      position: (metrics.rows * metrics.cellHeight) / 2,
-      enabled: centerSnapAxes.y
-    },
-    {
-      label: "Bottom",
-      value: placement.y + placement.height,
-      target: metrics.rows,
-      position: metrics.rows * metrics.cellHeight
-    }
-  ];
-
-  return [
-    ...xCandidates
-      .filter((candidate) => candidate.enabled !== false && Math.abs(candidate.value - candidate.target) <= threshold)
-      .map((candidate) => ({ axis: "x" as const, label: candidate.label, position: candidate.position })),
-    ...yCandidates
-      .filter((candidate) => candidate.enabled !== false && Math.abs(candidate.value - candidate.target) <= threshold)
-      .map((candidate) => ({ axis: "y" as const, label: candidate.label, position: candidate.position }))
-  ];
-}
-
-function getCornerLabel(guides: AlignmentGuide[]) {
-  const xGuide = guides.find((guide) => guide.axis === "x" && guide.label !== "Center");
-  const yGuide = guides.find((guide) => guide.axis === "y" && guide.label !== "Middle");
-  if (!xGuide || !yGuide) {
-    return null;
-  }
-
-  return `${yGuide.label} ${xGuide.label}`;
 }

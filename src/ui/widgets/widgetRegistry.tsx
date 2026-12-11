@@ -73,7 +73,6 @@ export type WidgetContextMenuRenderContext = {
 export type WidgetDefinition<TType extends WidgetId = WidgetId> = {
   type: TType;
   label: string;
-  centerSnapAxes?: { x: boolean; y: boolean };
   resizeAxis?: "both" | "horizontal";
   render: (widget: WidgetInstanceByType[TType], context: WidgetRenderContext) => ReactNode;
   renderContextMenu: (widget: WidgetInstanceByType[TType], context: WidgetContextMenuRenderContext) => ReactNode;
@@ -148,7 +147,6 @@ export const widgetDefinitions = [
   defineWidget({
     type: "shortcutGrid",
     label: "Shortcut Grid Widget",
-    centerSnapAxes: { x: true, y: false },
     render: (widget, { canvasMetrics, controller, isCanvasEditMode, outgoingDragSource, setOutgoingDragSource, tabState }) => (
       <ShortcutGridWidget
         activeShortcutPage={controller.activeShortcutPage}

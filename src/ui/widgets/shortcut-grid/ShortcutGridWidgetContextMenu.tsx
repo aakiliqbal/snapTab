@@ -25,6 +25,14 @@ export function ShortcutGridWidgetContextMenu({
         <span>Enabled</span>
         <input checked={shortcutGridWidget.enabled} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />
       </label>
+      <label className="context-toggle-row">
+        <span>Open shortcuts in new tab</span>
+        <input
+          checked={shortcutGridWidget.settings.openInNewTab}
+          onChange={(event) => changeShortcutGridWidgetSetting("openInNewTab", event.target.checked)}
+          type="checkbox"
+        />
+      </label>
       <RangeRow
         label="Icon size"
         max={220}

@@ -1,11 +1,13 @@
 import { brandIcons } from "../../../../domain/brandIcons";
 import type { Shortcut } from "../../../../domain/tabState";
+import { useMediaAssetUrl } from "../../../media";
 
 export function ShortcutIcon({ shortcut }: { shortcut: Shortcut }) {
   const brandIcon =
     shortcut.icon.type === "brand" && shortcut.icon.brandIconId
       ? brandIcons[shortcut.icon.brandIconId]
       : null;
+  const imageUrl = useMediaAssetUrl(shortcut.icon.imageMediaId, shortcut.icon.imageDataUrl);
 
   return (
     <span
@@ -13,8 +15,8 @@ export function ShortcutIcon({ shortcut }: { shortcut: Shortcut }) {
       style={{ backgroundColor: shortcut.icon.background }}
       aria-hidden="true"
     >
-      {shortcut.icon.type === "image" && shortcut.icon.imageDataUrl ? (
-        <img src={shortcut.icon.imageDataUrl} alt="" />
+      {shortcut.icon.type === "image" && imageUrl ? (
+        <img src={imageUrl} alt="" />
       ) : brandIcon ? (
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d={brandIcon.path} />

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { Buffer } from "node:buffer";
+import { readFile } from "node:fs/promises";
 
 test("new tab shell renders core surfaces", async ({ page }) => {
   await page.goto("/newtab.html");
@@ -36,6 +37,72 @@ test("shortcut click launches destination without navigating extension document"
 
   expect(launch.openedTabs).toEqual([{ url: "https://docs.google.com", active: true }]);
   expect(launch.location).toContain("/newtab.html");
+});
+
+test("global widget translucency applies to all widgets and allows later individual overrides", async ({ page }) => {
+  await page.goto("/newtab.html");
+  await page.getByRole("button", { name: "Open settings menu" }).click();
+  const slider = page.getByLabel("Widget translucency");
+  await slider.evaluate((element: HTMLInputElement) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(element, "45");
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect.poll(async () => {
+    return page.evaluate(() => {
+      const storage = JSON.parse(localStorage.getItem("snapTabState") ?? "{}");
+      const widgets = storage.state?.canvas?.widgets ?? {};
+      return [
+        storage.state?.widgetOpacity,
+        widgets.search?.settings?.opacity,
+        ...Object.values(widgets).map((widget: any) => widget.settings.visual.backgroundOpacity)
+      ];
+    });
+  }).toEqual([45, 45, 45, 45, 45, 45, 45]);
+
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.getByRole("button", { name: "Turn on canvas edit mode" }).click();
+  await page.locator('[data-widget-id="shortcutGrid"]').dispatchEvent("contextmenu", { bubbles: true, cancelable: true });
+  await page.getByLabel("Translucence").evaluate((element: HTMLInputElement) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(element, "72");
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect.poll(async () => page.evaluate(() => {
+    const widgets = JSON.parse(localStorage.getItem("snapTabState") ?? "{}").state?.canvas?.widgets ?? {};
+    return [
+      widgets.shortcutGrid?.settings.visual.backgroundOpacity,
+      widgets.weather?.settings.visual.backgroundOpacity,
+      widgets.rss?.settings.visual.backgroundOpacity
+    ];
+  })).toEqual([72, 45, 45]);
+});
+
+test("search bar has no shadow", async ({ page }) => {
+  await page.goto("/newtab.html");
+  await page.getByRole("button", { name: "Open settings menu" }).click();
+  const slider = page.getByLabel("Widget translucency");
+  await slider.evaluate((element: HTMLInputElement) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(element, "0");
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect(page.locator(".search-box")).toHaveCSS("box-shadow", "none");
+  await expect(page.locator(".search-panel")).toHaveCSS("background-image", "none");
+  await expect(page.locator(".search-panel")).toHaveCSS("border-top-width", "0px");
+});
+
+test("shortcut widget menu toggles opening shortcuts in the current tab", async ({ page }) => {
+  await page.goto("/newtab.html");
+  await page.getByRole("button", { name: "Turn on canvas edit mode" }).click();
+  await page.locator('[data-widget-id="shortcutGrid"]').click({ button: "right" });
+  const toggle = page.getByLabel("Open shortcuts in new tab");
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(toggle).not.toBeChecked();
 });
 
 test("shortcut edit opens modal without launching shortcut", async ({ page }) => {
@@ -177,6 +244,13 @@ test("root normalizes an invalid persisted search vertical", async ({ page }) =>
 test("toolbar popup shell renders add shortcut form", async ({ page }) => {
   const pageErrors: Error[] = [];
   page.on("pageerror", (error) => pageErrors.push(error));
+  await page.route("https://icon.horse/**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*", "content-type": "image/png" },
+      body: await readFile("tests/fixtures/icon.png")
+    });
+  });
   await page.addInitScript(() => {
     window.localStorage.setItem("snapTabState", JSON.stringify({ state: { schemaVersion: 2, themeId: "neon" }, version: 2 }));
     Object.assign(window, {
@@ -200,6 +274,39 @@ test("toolbar popup shell renders add shortcut form", async ({ page }) => {
   await expect(page.getByLabel("Title")).toHaveValue("Example site");
   await expect(page.getByLabel("URL")).toHaveValue("https://example.com");
   await expect(page.getByRole("button", { name: "Add" })).toBeVisible();
+});
+
+test("toolbar popup fetches a high-resolution website icon automatically", async ({ page }) => {
+  const iconBytes = await readFile("tests/fixtures/icon.png");
+  let requestedIcon = "";
+
+  await page.route("https://icon.horse/**", async (route) => {
+    requestedIcon = route.request().url();
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*", "content-type": "image/png" },
+      body: iconBytes
+    });
+  });
+
+  await page.addInitScript(() => {
+    window.localStorage.setItem("snapTabState", JSON.stringify({ state: { schemaVersion: 2 }, version: 2 }));
+    Object.assign(window, {
+      chrome: {
+        runtime: {},
+        tabs: {
+          query: (_queryInfo: unknown, callback: (tabs: Array<{ title: string; url: string }>) => void) =>
+            callback([{ title: "Example site", url: "https://example.com/docs" }])
+        }
+      }
+    });
+  });
+
+  await page.goto("/popup.html");
+
+  // The tab's own favicon is replaced by the fetched, background-cleaned icon.
+  await expect(page.locator(".icon-preview-card .quick-link-icon img")).toHaveAttribute("src", /^data:image\/png/);
+  expect(requestedIcon).toBe("https://icon.horse/icon/example.com");
 });
 
 test("toolbar popup dark and light themes use distinct surfaces", async ({ page }) => {
@@ -365,6 +472,21 @@ test("Shortcut Page transitions keep icon size stable", async ({ page }) => {
   expect(Math.max(...widths.map((width) => Math.abs(width - before!.width)))).toBeLessThanOrEqual(1);
 });
 
+test("shortcut grid wheel paging prevents default without passive-listener warnings", async ({ page }) => {
+  const passiveWarnings: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("Unable to preventDefault inside passive event listener")) {
+      passiveWarnings.push(message.text());
+    }
+  });
+
+  await page.goto("/newtab.html");
+  const widget = page.locator(".shortcut-grid-widget");
+  await widget.dispatchEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true });
+  await expect(page.locator(".shortcut-page-dots button[aria-current='page']")).toHaveCount(1);
+  expect(passiveWarnings).toEqual([]);
+});
+
 test("settings drawer renders backup controls", async ({ page }) => {
   await page.goto("/newtab.html");
   await page.getByRole("button", { name: "Open settings menu" }).click();
@@ -389,6 +511,262 @@ test("wallpaper upload accepts a GIF and renders it", async ({ page }) => {
 
   await expect(page.getByText("Wallpaper saved.")).toBeVisible();
   await expect(page.locator(".wallpaper-media")).toBeVisible();
+});
+
+test("legacy inline media migrates into asset storage", async ({ page }) => {
+  const gifBase64 = "R0lGODlhAQABAPAAAAAAAAAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
+  const dataUrl = `data:image/gif;base64,${gifBase64}`;
+
+  await page.addInitScript((wallpaperValue: string) => {
+    window.localStorage.setItem(
+      "snapTabState",
+      JSON.stringify({
+        state: {
+          schemaVersion: 2,
+          wallpaper: { type: "dataUrl", value: wallpaperValue, mediaId: null, dim: 40, blur: 0 }
+        },
+        version: 2
+      })
+    );
+  }, dataUrl);
+
+  await page.goto("/newtab.html");
+  await expect(page.locator(".wallpaper-media")).toBeVisible();
+
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const raw = window.localStorage.getItem("snapTabState");
+        if (!raw) {
+          return null;
+        }
+
+        const state = (JSON.parse(raw) as { state?: { wallpaper?: { value?: string | null; mediaId?: string | null } } })
+          .state;
+        return state?.wallpaper ?? null;
+      })
+    )
+    .toMatchObject({ type: "image", value: null, mediaId: expect.any(String) });
+
+  const storedAssetBytes = await page.evaluate(async () => {
+    const raw = window.localStorage.getItem("snapTabState");
+    const mediaId = raw
+      ? ((JSON.parse(raw) as { state?: { wallpaper?: { mediaId?: string | null } } }).state?.wallpaper?.mediaId ?? null)
+      : null;
+    if (!mediaId) {
+      return 0;
+    }
+
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("snapTabMedia", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+
+    const asset = await new Promise<{ blob?: Blob } | undefined>((resolve, reject) => {
+      const request = database.transaction("assets", "readonly").objectStore("assets").get(mediaId);
+      request.onsuccess = () => resolve(request.result as { blob?: Blob } | undefined);
+      request.onerror = () => reject(request.error);
+    });
+
+    return asset?.blob?.size ?? 0;
+  });
+
+  expect(storedAssetBytes).toBeGreaterThan(0);
+
+  // Reloading proves the wallpaper now renders from IndexedDB alone, with no
+  // inline data URL left in persisted state.
+  await page.reload();
+  await expect(page.locator(".wallpaper-media")).toBeVisible();
+});
+
+test("shortcut icon upload stores an asset and delete removes it", async ({ page }) => {
+  const pngBase64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  await page.goto("/newtab.html");
+  await page.getByRole("button", { name: "Edit Docs" }).click();
+  await page.locator('.icon-image-actions input[type="file"]').setInputFiles({
+    name: "icon.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(pngBase64, "base64")
+  });
+
+  // Uploading opens the crop studio; the icon is only used once the crop is applied.
+  const studio = page.getByRole("dialog", { name: "Customize icon" });
+  await expect(studio).toBeVisible();
+
+  // Escape dismisses only the studio, not the shortcut dialog underneath it.
+  await page.keyboard.press("Escape");
+  await expect(studio).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "Edit shortcut" })).toBeVisible();
+
+  await page.locator('.icon-image-actions input[type="file"]').setInputFiles({
+    name: "icon.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(pngBase64, "base64")
+  });
+  await expect(studio).toBeVisible();
+  await studio.getByRole("button", { name: "Use icon" }).click();
+  await expect(studio).toBeHidden();
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect(page.locator('[data-tile-key="shortcut:docs"] .quick-link-icon img')).toBeVisible();
+
+  const storedIcon = await page.evaluate(() => {
+    const raw = window.localStorage.getItem("snapTabState");
+    if (!raw) {
+      return null;
+    }
+
+    const state = (JSON.parse(raw) as {
+      state?: { tiles?: Record<string, { icon?: { imageMediaId?: string | null; imageDataUrl?: string | null } }> };
+    }).state;
+    return state?.tiles?.docs?.icon ?? null;
+  });
+
+  expect(storedIcon).toMatchObject({ imageDataUrl: null, imageMediaId: expect.any(String) });
+  const mediaId = storedIcon?.imageMediaId ?? "";
+  expect(mediaId).not.toBe("");
+
+  // Changing the color keeps the image and recolors the tile behind it.
+  await page.getByRole("button", { name: "Edit Docs" }).click();
+  await page.getByLabel("Icon color").fill("#123456");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator('[data-tile-key="shortcut:docs"] .quick-link-icon img')).toBeVisible();
+  await expect(page.locator('[data-tile-key="shortcut:docs"] .quick-link-icon')).toHaveCSS(
+    "background-color",
+    "rgb(18, 52, 86)"
+  );
+
+  await page.getByRole("button", { name: "Edit Docs" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.locator('[data-tile-key="shortcut:docs"]')).toHaveCount(0);
+
+  await expect
+    .poll(() =>
+      page.evaluate(async (assetId) => {
+        const database = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open("snapTabMedia", 1);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        const asset = await new Promise<unknown>((resolve, reject) => {
+          const request = database.transaction("assets", "readonly").objectStore("assets").get(assetId);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        return asset !== undefined;
+      }, mediaId)
+    )
+    .toBe(false);
+});
+
+test("website icon fetch opens the studio and stores the cropped icon", async ({ page }) => {
+  const iconBytes = await readFile("tests/fixtures/icon.png");
+  let requestedIcon = "";
+
+  await page.route("https://icon.horse/**", async (route) => {
+    requestedIcon = route.request().url();
+    await route.fulfill({
+      status: 200,
+      headers: { "access-control-allow-origin": "*", "content-type": "image/png" },
+      body: iconBytes
+    });
+  });
+
+  await page.goto("/newtab.html");
+  await page.getByRole("button", { name: "Edit Docs" }).click();
+  await page.getByRole("button", { name: "Use website icon" }).click();
+
+  const studio = page.getByRole("dialog", { name: "Customize icon" });
+  await expect(studio).toBeVisible();
+  expect(requestedIcon).toBe("https://icon.horse/icon/docs.google.com");
+
+  // Fetched icons start with background removal enabled; wait for the studio to settle, then
+  // pick a palette background and apply the crop.
+  await studio.getByRole("button", { name: "Background #f5a623" }).click();
+  await expect(studio.getByRole("button", { name: "Use icon" })).toBeEnabled();
+  await studio.getByRole("button", { name: "Use icon" }).click();
+  await expect(studio).toBeHidden();
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator('[data-tile-key="shortcut:docs"] .quick-link-icon img')).toBeVisible();
+  await expect(page.locator('[data-tile-key="shortcut:docs"] .quick-link-icon')).toHaveCSS(
+    "background-color",
+    "rgb(245, 166, 35)"
+  );
+
+  const storedIcon = await page.evaluate(() => {
+    const raw = window.localStorage.getItem("snapTabState");
+    if (!raw) {
+      return null;
+    }
+
+    const state = (JSON.parse(raw) as {
+      state?: { tiles?: Record<string, { icon?: { imageMediaId?: string | null; imageDataUrl?: string | null } }> };
+    }).state;
+    return state?.tiles?.docs?.icon ?? null;
+  });
+
+  expect(storedIcon).toMatchObject({ imageDataUrl: null, imageMediaId: expect.any(String) });
+});
+
+test("backup export embeds the stored wallpaper image", async ({ page }) => {
+  const gifBase64 = "R0lGODlhAQABAPAAAAAAAAAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
+
+  await page.goto("/newtab.html");
+  await page.getByRole("button", { name: "Open settings menu" }).click();
+  await page.locator('label[aria-label="Upload wallpaper"] input[type="file"]').setInputFiles({
+    name: "wallpaper.gif",
+    mimeType: "image/gif",
+    buffer: Buffer.from(gifBase64, "base64")
+  });
+  await expect(page.getByText("Wallpaper saved.")).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export JSON backup" }).click();
+  const download = await downloadPromise;
+  const downloadPath = await download.path();
+  expect(downloadPath).not.toBeNull();
+
+  const backup = JSON.parse(await readFile(downloadPath!, "utf8")) as {
+    wallpaper: { type: string; value: string | null; mediaId: string | null };
+  };
+
+  expect(backup.wallpaper.type).toBe("dataUrl");
+  expect(backup.wallpaper.value).toMatch(/^data:image\/gif;base64,/);
+  expect(backup.wallpaper.mediaId).toBeNull();
+});
+
+test("video wallpaper uploads, plays after reload, and is skipped in JSON backups", async ({ page }) => {
+  const videoBytes = await readFile("tests/fixtures/wallpaper.webm");
+
+  await page.goto("/newtab.html");
+  await page.getByRole("button", { name: "Open settings menu" }).click();
+  await page.locator('label[aria-label="Upload wallpaper"] input[type="file"]').setInputFiles({
+    name: "wallpaper.webm",
+    mimeType: "video/webm",
+    buffer: videoBytes
+  });
+
+  await expect(page.getByText("Video wallpaper saved.")).toBeVisible();
+  await expect(page.locator("video.wallpaper-media")).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator("video.wallpaper-media")).toBeVisible();
+
+  await page.getByRole("button", { name: "Open settings menu" }).click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export JSON backup" }).click();
+  const download = await downloadPromise;
+  const downloadPath = await download.path();
+  expect(downloadPath).not.toBeNull();
+
+  const backup = JSON.parse(await readFile(downloadPath!, "utf8")) as { wallpaper: { type: string } };
+  expect(backup.wallpaper.type).toBe("none");
+  await expect(page.getByText("Video wallpapers are not included in JSON backups.")).toBeVisible();
 });
 
 function buildResponsiveWidgetState(size: { weatherWidth: number; weatherHeight: number; clockWidth: number; clockHeight: number }) {

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 type ChromeStorageArea = {
-  get: (keys: string[], callback: (items: Record<string, unknown>) => void) => void;
+  get: (keys: string[], callback: (items: Record<string, unknown> | undefined) => void) => void;
   set: (items: Record<string, unknown>, callback?: () => void) => void;
   remove?: (keys: string[], callback?: () => void) => void;
 };

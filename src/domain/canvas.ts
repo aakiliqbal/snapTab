@@ -38,6 +38,7 @@ export type ShortcutGridWidgetSettings = {
   iconSize: number;
   columnSpacing: number;
   lineSpacing: number;
+  openInNewTab: boolean;
   showLabels: boolean;
   showPageDots: boolean;
   visual: WidgetVisualSettings;
@@ -189,6 +190,7 @@ export const defaultCanvasState: CanvasState = {
         iconSize: 100,
         columnSpacing: 100,
         lineSpacing: 100,
+        openInNewTab: true,
         showLabels: true,
         showPageDots: true,
         visual: defaultWidgetVisualSettings

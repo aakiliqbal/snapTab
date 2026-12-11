@@ -5,24 +5,24 @@ import { ShortcutForm } from "../shortcut-editor";
 
 type ShortcutModalProps = {
   draft: ShortcutDraft;
+  iconMessage?: string | null;
   iconRecommendations: BrandIcon[];
   onApplyRecommendedIcon: (icon: BrandIcon) => void;
   onChangeDraft: (draft: ShortcutDraft) => void;
   onClose: () => void;
   onDelete: () => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
-  onUploadIcon: (file: File | null) => void;
 };
 
 export function ShortcutModal({
   draft,
+  iconMessage,
   iconRecommendations,
   onApplyRecommendedIcon,
   onChangeDraft,
   onClose,
   onDelete,
-  onSave,
-  onUploadIcon
+  onSave
 }: ShortcutModalProps) {
   return (
     <div
@@ -45,13 +45,13 @@ export function ShortcutModal({
 
         <ShortcutForm
           draft={draft}
+          iconMessage={iconMessage}
           iconRecommendations={iconRecommendations}
           onApplyRecommendedIcon={onApplyRecommendedIcon}
           onCancel={onClose}
           onChangeDraft={onChangeDraft}
           onDelete={onDelete}
           onSave={onSave}
-          onUploadIcon={onUploadIcon}
         />
       </section>
     </div>
