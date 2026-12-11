@@ -4,6 +4,7 @@ test-results/
 graphify-out/
 .codex/
 .opencode/
+.impeccable/
 references/
 .DS_Store
 *.log

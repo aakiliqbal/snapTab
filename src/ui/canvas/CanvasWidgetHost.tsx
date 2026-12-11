@@ -369,7 +369,7 @@ export function CanvasWidgetHost({
             canvasMetrics={canvasMetrics}
             close={() => setContextMenu(null)}
             controller={controller}
-            key={contextMenu.type === "canvas" ? "canvas" : `widget-${contextMenu.widgetId}`}
+            key="widget-context-menu"
             menu={contextMenu}
             onOpenFinePosition={(targetWidgetId) => {
               setContextMenu(null);
