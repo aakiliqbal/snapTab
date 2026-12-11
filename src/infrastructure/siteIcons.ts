@@ -10,7 +10,8 @@ export type SiteIconSource = {
 };
 
 const requestTimeoutMs = 10_000;
-const iconSize = 256;
+export const SITE_ICON_OUTPUT_SIZE = 512;
+const googleFaviconMaxSize = 256;
 
 /**
  * Turns user input such as "github.com", "https://github.com/x" or
@@ -50,7 +51,7 @@ export function iconHorseUrl(domain: string): string {
   return `https://icon.horse/icon/${encodeURIComponent(domain)}`;
 }
 
-export function googleFaviconUrl(domain: string, size = iconSize): string {
+export function googleFaviconUrl(domain: string, size = googleFaviconMaxSize): string {
   return `https://t0.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(
     `https://${domain}`
   )}&size=${size}`;
@@ -60,8 +61,9 @@ export function googleFaviconUrl(domain: string, size = iconSize): string {
  * Fetches a high-resolution icon for a site.
  *
  * icon.horse is tried first: it sends CORS headers, so its picture can be read
- * into a canvas, cropped, and stored locally. Google's favicon service does not
- * allow that, so it is only used as a display-only fallback.
+ * into a canvas, cropped, and stored locally at 512px HD. Google's favicon
+ * service does not allow canvas readback, so it is used as a display-only 256px
+ * fallback.
  */
 export async function fetchSiteIcon(target: string): Promise<SiteIconSource> {
   const domain = siteDomainFromInput(target);
@@ -90,7 +92,7 @@ export async function fetchSiteIcon(target: string): Promise<SiteIconSource> {
 
     const image = await loadImageBlob(blob);
     return {
-      dataUrl: containImageInSquare(image, iconSize),
+      dataUrl: containImageInSquare(image, SITE_ICON_OUTPUT_SIZE),
       editable: true,
       provider: "icon-horse"
     };

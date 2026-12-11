@@ -114,6 +114,10 @@ export function captureTileRects(root: HTMLElement | null, selector = ".quick-li
   }
 
   root.querySelectorAll(selector).forEach((element) => {
+    if (element.closest('[data-exiting="true"], [data-drag-source-layer="true"]')) {
+      return;
+    }
+
     const key = element.getAttribute("data-tile-key");
     if (key) {
       rects[key] = element.getBoundingClientRect();

@@ -1,4 +1,6 @@
 import type { CSSProperties } from "react";
+import { Move } from "lucide-react";
+import { motion } from "motion/react";
 import type { TabState } from "../../domain/tabState";
 import type { WidgetId } from "../../domain/canvas";
 import { renderWidgetContextMenu, type CanvasWidgetController, type RegisteredWidgetDefinition, type WidgetCanvasMetrics } from "./widgetRegistry";
@@ -12,6 +14,7 @@ type WidgetContextMenuProps = {
   close: () => void;
   controller: CanvasWidgetController;
   menu: ContextMenuState;
+  onOpenFinePosition?: (widgetId: WidgetId) => void;
   setWidgetEnabled: (widgetId: WidgetId, enabled: boolean) => void;
   tabState: TabState;
   widgetDefinitionByType: Record<WidgetId, RegisteredWidgetDefinition>;
@@ -24,6 +27,7 @@ export function WidgetContextMenu({
   close,
   controller,
   menu,
+  onOpenFinePosition,
   setWidgetEnabled,
   tabState,
   widgetDefinitionByType
@@ -36,11 +40,15 @@ export function WidgetContextMenu({
 
   return (
     <div className="widget-context-backdrop" onMouseDown={close} role="presentation">
-      <section
+      <motion.section
+        animate={{ opacity: 1, scale: 1, y: 0 }}
         className="widget-context-menu"
+        exit={{ opacity: 0, scale: 0.96, y: -4 }}
+        initial={{ opacity: 0, scale: 0.96, y: -6 }}
         onMouseDown={(event) => event.stopPropagation()}
         role="menu"
         style={style}
+        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
       >
         {menu.type === "canvas" ? (
           <>
@@ -63,14 +71,28 @@ export function WidgetContextMenu({
             })}
           </>
         ) : (
-          renderWidgetContextMenu(widgetDefinitionByType[menu.widgetId], tabState.canvas.widgets[menu.widgetId], {
-            canvasMetrics,
-            controller,
-            setWidgetEnabled,
-            tabState
-          })
+          <>
+            {renderWidgetContextMenu(widgetDefinitionByType[menu.widgetId], tabState.canvas.widgets[menu.widgetId], {
+              canvasMetrics,
+              controller,
+              setWidgetEnabled,
+              tabState
+            })}
+            {onOpenFinePosition ? (
+              <div className="context-menu-footer">
+                <button
+                  className="context-action-button"
+                  onClick={() => onOpenFinePosition(menu.widgetId)}
+                  type="button"
+                >
+                  <Move size={14} strokeWidth={2.2} aria-hidden="true" />
+                  <span>Fine positioning</span>
+                </button>
+              </div>
+            ) : null}
+          </>
         )}
-      </section>
+      </motion.section>
     </div>
   );
 }

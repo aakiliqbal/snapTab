@@ -2,6 +2,7 @@
 @import "./base.css";
 @import "./app/app.css";
 @import "./canvas/canvas.css";
+@import "./canvas/fine-position.css";
 @import "./settings/settings.css";
 @import "./widgets/widgets.css";
 @import "./widgets/shortcut-grid/folder-panel.css";

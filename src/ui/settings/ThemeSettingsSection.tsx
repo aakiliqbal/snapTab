@@ -7,7 +7,7 @@ type ThemeSettingsSectionProps = {
 
 export function ThemeSettingsSection({ activeThemeId, changeTheme }: ThemeSettingsSectionProps) {
   return (
-    <section className="settings-group theme-settings-group" aria-labelledby="theme-settings-title">
+    <section className="settings-group theme-settings-group" id="settings-section-theme" aria-labelledby="theme-settings-title">
       <div className="settings-group-heading">
         <h2 id="theme-settings-title">Theme</h2>
         <p>Choose a global color system for the Canvas, Shortcut Grid, and edit dialogs.</p>

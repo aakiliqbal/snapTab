@@ -165,18 +165,36 @@ export function useGridDragSession({
   }, [outgoingDragSource, tabState]);
 
   useEffect(() => {
-    if (!outgoingDragSource) return;
+    if (!dragState && !outgoingDragSource) return;
+
     const handleGlobalEnd = () => {
-      onClearOutgoingDrag();
+      dropHandledRef.current = false;
+      if (outgoingDragSource) {
+        onClearOutgoingDrag();
+      }
       clearDragSession();
     };
-    window.addEventListener("dragend", handleGlobalEnd, { once: true });
-    window.addEventListener("drop", handleGlobalEnd, { once: true });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        handleGlobalEnd();
+      }
+    };
+
+    window.addEventListener("dragend", handleGlobalEnd);
+    window.addEventListener("mouseup", handleGlobalEnd);
+    window.addEventListener("pointerdown", handleGlobalEnd);
+    window.addEventListener("blur", handleGlobalEnd);
+    window.addEventListener("keydown", handleKeyDown);
+
     return () => {
       window.removeEventListener("dragend", handleGlobalEnd);
-      window.removeEventListener("drop", handleGlobalEnd);
+      window.removeEventListener("mouseup", handleGlobalEnd);
+      window.removeEventListener("pointerdown", handleGlobalEnd);
+      window.removeEventListener("blur", handleGlobalEnd);
+      window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [outgoingDragSource, onClearOutgoingDrag]);
+  }, [dragState, outgoingDragSource, onClearOutgoingDrag]);
 
   const handleZoneChange = (newZone: DropPosition) => {
     clearMoveTimer();
@@ -324,7 +342,17 @@ export function useGridDragSession({
 
   const isDropInsideGridElement = (event: DragEvent | React.DragEvent<HTMLElement>) => {
     const grid = gridRef.current;
-    return Boolean(grid && document.elementsFromPoint(event.clientX, event.clientY).some((element) => element === grid || grid.contains(element)));
+    if (!grid) {
+      return false;
+    }
+
+    if (typeof document.elementsFromPoint === "function") {
+      return document
+        .elementsFromPoint(event.clientX, event.clientY)
+        .some((element) => element === grid || grid.contains(element));
+    }
+
+    return isPointInsideGrid(event.clientX, event.clientY);
   };
 
   const getGridEdgeWidth = () => Math.min(window.innerWidth * 0.1, 130);
@@ -367,6 +395,12 @@ export function useGridDragSession({
       return;
     }
     const handleWindowDragOver = (event: DragEvent) => {
+      // Allow drops anywhere on the viewport so dropping outside the widget always fires `drop` cleanly instead of stranding the drag overlay.
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "move";
+      }
+
       const insideGrid = isPointInsideGrid(event.clientX, event.clientY);
       if (!isPointVerticallyInsideGrid(event.clientX, event.clientY)) {
         clearDropPreview();
@@ -621,16 +655,22 @@ export function useGridDragSession({
   const onGridDragOver = (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     handlePageEdgePointer(e.clientX, e.clientY);
-    if (outgoingDragSource) {
+    if (outgoingDragSource && typeof document.elementsFromPoint === "function") {
       const elements = document.elementsFromPoint(e.clientX, e.clientY);
-      const tileEl = elements.find(el => el.classList.contains('quick-link') && !el.classList.contains('dragging-origin'));
+      const tileEl = elements.find(
+        (el) =>
+          el.classList.contains("quick-link") &&
+          !el.classList.contains("dragging-origin") &&
+          !el.closest('[data-drag-source-layer="true"]')
+      );
       if (tileEl) {
-        const rect = tileEl.getBoundingClientRect();
-        const tileKey = tileEl.getAttribute('data-tile-key');
+        const tileKey = tileEl.getAttribute("data-tile-key");
         if (tileKey) {
-          handleDragOver(e as unknown as React.DragEvent<HTMLElement>, tileKey);
+          updateDropTarget(e, tileKey, tileEl.getBoundingClientRect());
+          return;
         }
       }
+      clearDropPreview();
     }
   };
 

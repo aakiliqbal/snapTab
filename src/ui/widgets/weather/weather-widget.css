@@ -23,8 +23,8 @@
   flex: 0 0 auto;
   place-items: center;
   border-radius: clamp(18px, 7cqw, 30px);
-  background: rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 1px 0 var(--theme-border, rgba(255, 255, 255, 0.16));
 }
 
 .weather-icon svg {
@@ -46,7 +46,7 @@
 }
 
 .weather-temp-group strong {
-  color: #ffffff;
+  color: var(--theme-text, #ffffff);
   font-size: clamp(28px, min(18cqw, 26cqh), 78px);
   font-weight: 950;
   letter-spacing: -0.07em;
@@ -98,14 +98,14 @@
   justify-items: start;
   gap: 4px;
   border-radius: clamp(14px, 5cqw, 22px);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
   padding: clamp(7px, min(2.8cqw, 4cqh), 14px);
 }
 
 .weather-detail strong {
   overflow: hidden;
   max-width: 100%;
-  color: #ffffff;
+  color: var(--theme-text, #ffffff);
   font-size: clamp(12px, min(3.4cqw, 5cqh), 18px);
   font-weight: 950;
   text-overflow: ellipsis;
@@ -148,9 +148,42 @@
 
 .weather-widget-error strong {
   display: block;
-  color: #ffffff;
+  color: var(--theme-text, #ffffff);
   font-size: clamp(13px, min(4.4cqw, 7cqh), 20px);
   font-weight: 950;
+}
+
+.weather-error-body {
+  display: grid;
+  gap: 4px;
+}
+
+.weather-retry-button {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.18));
+  border-radius: 999px;
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
+  color: var(--theme-text, #ffffff);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 6px 11px;
+  transition:
+    background var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    transform var(--ui-duration-fast, 140ms) var(--ui-ease-out);
+}
+
+.weather-retry-button:hover {
+  background: var(--theme-surface-hover, rgba(255, 255, 255, 0.16));
+}
+
+.weather-retry-button:active {
+  transform: scale(0.96);
 }
 
 .weather-spin {
@@ -172,9 +205,9 @@
 
 .weather-context-location input {
   width: 100%;
-  height: 36px;
-  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.16));
-  border-radius: 12px;
+  height: 38px;
+  border: 1px solid var(--theme-input-border, var(--theme-border, rgba(255, 255, 255, 0.16)));
+  border-radius: var(--ui-control-radius, 10px);
   background: var(--theme-input-bg, rgba(15, 23, 42, 0.92));
   color: var(--theme-input-text, #f8fafc);
   padding: 0 10px;
@@ -183,11 +216,22 @@
 .weather-context-location button {
   height: 36px;
   border: 0;
-  border-radius: 12px;
-  background: var(--theme-accent, #7dd3fc);
-  color: #082f49;
+  border-radius: var(--ui-control-radius, 10px);
+  background: var(--theme-primary-bg, #38bdf8);
+  color: var(--theme-primary-text, #082f49);
   cursor: pointer;
-  font-weight: 950;
+  font-weight: 800;
+  transition:
+    filter var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    transform var(--ui-duration-fast, 140ms) var(--ui-ease-out);
+}
+
+.weather-context-location button:hover {
+  filter: brightness(1.06);
+}
+
+.weather-context-location button:active {
+  transform: scale(0.97);
 }
 
 .weather-context-location p {

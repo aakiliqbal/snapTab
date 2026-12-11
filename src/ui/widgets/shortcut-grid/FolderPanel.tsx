@@ -1,5 +1,9 @@
-import { useState, useRef, useCallback, useEffect, type DragEvent } from "react";
-import { Pencil } from "lucide-react";
+import { useState, useRef, useCallback, useEffect, useMemo, type DragEvent } from "react";
+import { createPortal } from "react-dom";
+import { Folder as FolderGlyph, Pencil, X } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { useDialogFocus } from "../../modals/useDialogFocus";
+import { getWidgetSurfaceStyle } from "../widgetSurface";
 import type { DropAction } from "../../../domain/dropActions";
 import { openShortcutUrl } from "../../../infrastructure/openShortcutUrl";
 import { type ResolvedFolder } from "../../../domain/tabOperations";
@@ -10,6 +14,13 @@ import { captureTileRects, computeDropIndex, emptyShift, getDropPosition, getShi
 import type { DragSource, DropTarget } from "../../drag/dragModel";
 import { ShortcutIcon } from "./shortcuts";
 
+type FolderOriginRect = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
 type FolderPanelProps = {
   activeFolder: ResolvedFolder;
   activeShortcutPageIndex: number;
@@ -18,6 +29,7 @@ type FolderPanelProps = {
   onEditShortcut: (shortcut: Shortcut) => void;
   onRenameFolder: (folderId: string, title: string) => void;
   onStartOutgoingDrag: (source: DragSource) => void;
+  originRect?: FolderOriginRect | null;
   tabState: TabState;
 };
 
@@ -31,6 +43,7 @@ export function FolderPanel({
   onEditShortcut,
   onRenameFolder,
   onStartOutgoingDrag,
+  originRect = null,
   tabState
 }: FolderPanelProps) {
   const [draggedShortcutId, setDraggedShortcutId] = useState<string | null>(null);
@@ -41,8 +54,28 @@ export function FolderPanel({
   const [isRenamingFolder, setIsRenamingFolder] = useState(false);
   const [folderTitleDraft, setFolderTitleDraft] = useState(activeFolder.title);
   const [initialRects, setInitialRects] = useState<Record<string, DOMRect>>({});
+  const [outgoingDragStarted, setOutgoingDragStarted] = useState(false);
   const dragSourceRef = useRef<DragSource | null>(null);
+  const folderPanelRef = useRef<HTMLElement | null>(null);
   const folderGridRef = useRef<HTMLDivElement | null>(null);
+  const reducedMotion = Boolean(useReducedMotion());
+  const folderSurfaceStyle = useMemo(
+    () => getWidgetSurfaceStyle(tabState.canvas.widgets.shortcutGrid.settings),
+    [tabState.canvas.widgets.shortcutGrid.settings]
+  );
+  const originOffset = useMemo(() => {
+    if (!originRect || typeof window === "undefined") {
+      return { x: 0, y: 16 };
+    }
+
+    const centerX = originRect.left + originRect.width / 2;
+    const centerY = originRect.top + originRect.height / 2;
+    return {
+      x: centerX - window.innerWidth / 2,
+      y: centerY - window.innerHeight / 2
+    };
+  }, [originRect]);
+  useDialogFocus(folderPanelRef);
   const moveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverIntentRef = useRef<string | null>(null);
   // Tracks whether we've already started the "drag out" sequence so we don't
@@ -78,6 +111,7 @@ export function FolderPanel({
     setOverlayPos(null);
     setOverlayOffset({ x: 40, y: 40 });
     setInitialRects({});
+    setOutgoingDragStarted(false);
     dragSourceRef.current = null;
     hoverIntentRef.current = null;
     outgoingDragStartedRef.current = false;
@@ -90,16 +124,22 @@ export function FolderPanel({
       return;
     }
     const handleMove = (e: MouseEvent) => setOverlayPos({ x: e.clientX, y: e.clientY });
-    const handleEnd = () => setOverlayPos(null);
+    const handleEnd = () => clearDrag();
     window.addEventListener("dragover", handleMove);
     window.addEventListener("dragend", handleEnd);
     window.addEventListener("drop", handleEnd);
+    window.addEventListener("mouseup", handleEnd);
+    window.addEventListener("pointerdown", handleEnd);
+    window.addEventListener("blur", handleEnd);
     return () => {
       window.removeEventListener("dragover", handleMove);
       window.removeEventListener("dragend", handleEnd);
       window.removeEventListener("drop", handleEnd);
+      window.removeEventListener("mouseup", handleEnd);
+      window.removeEventListener("pointerdown", handleEnd);
+      window.removeEventListener("blur", handleEnd);
     };
-  }, [draggedShortcutId]);
+  }, [clearDrag, draggedShortcutId]);
 
   // Returns the topmost .quick-link tile on the main grid at a given viewport
   // point, bypassing the backdrop overlay (elementsFromPoint ignores z-index /
@@ -242,6 +282,7 @@ export function FolderPanel({
 
       if (!outgoingDragStartedRef.current) {
         outgoingDragStartedRef.current = true;
+        setOutgoingDragStarted(true);
         const source: DragSource = {
           kind: "folder-child",
           shortcutId: draggedShortcutId,
@@ -335,6 +376,7 @@ export function FolderPanel({
 
       // Cursor left the viewport — set outgoing source and close
       outgoingDragStartedRef.current = true;
+      setOutgoingDragStarted(true);
       onStartOutgoingDrag({
         kind: "folder-child",
         shortcutId: draggedShortcutId,
@@ -398,9 +440,19 @@ export function FolderPanel({
   );
 
   return (
-    <div
-      className={["folder-backdrop", draggedShortcutId ? "folder-drop-target" : ""].filter(Boolean).join(" ")}
+    <motion.div
+      animate={{ opacity: 1 }}
+      className={[
+        "folder-backdrop",
+        draggedShortcutId ? "folder-drop-target" : "",
+        outgoingDragStarted ? "outgoing-closing" : ""
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      exit={{ opacity: 0 }}
+      initial={{ opacity: 0 }}
       role="presentation"
+      transition={{ duration: 0.16, ease: "easeOut" }}
       onDragOver={handleBackdropDragOver}
       onDragLeave={handleBackdropDragLeave}
       onDrop={handleBackdropDrop}
@@ -410,11 +462,38 @@ export function FolderPanel({
         }
       }}
     >
-      <section
-        className="folder-panel"
-        role="dialog"
-        aria-modal="true"
+      <motion.section
+        animate={{ opacity: 1, scale: 1, x: 0, y: 0, borderRadius: 24 }}
         aria-labelledby="folder-panel-title"
+        aria-modal="true"
+        className={`folder-panel${outgoingDragStarted ? " outgoing-closing" : ""}`}
+        exit={
+          reducedMotion
+            ? { opacity: 0, transition: { duration: 0.14 } }
+            : {
+                opacity: 0,
+                scale: originRect ? 0.3 : 0.94,
+                x: originOffset.x,
+                y: originOffset.y,
+                borderRadius: originRect ? 44 : 24,
+                transition: { duration: 0.2, ease: [0.4, 0, 1, 1] }
+              }
+        }
+        initial={
+          reducedMotion
+            ? { opacity: 0 }
+            : {
+                opacity: 0.35,
+                scale: originRect ? 0.26 : 0.92,
+                x: originOffset.x,
+                y: originOffset.y,
+                borderRadius: originRect ? 44 : 24
+              }
+        }
+        ref={folderPanelRef}
+        role="dialog"
+        style={folderSurfaceStyle}
+        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
         onDragOver={(event) => {
           if (draggedShortcutId) {
             event.preventDefault();
@@ -433,48 +512,74 @@ export function FolderPanel({
         }}
       >
         <div className="folder-header">
-          <div>
-            {isRenamingFolder ? (
-              <input
-                aria-label="Folder name"
-                autoFocus
-                className="folder-title-input"
-                id="folder-panel-title"
-                onBlur={saveFolderTitle}
-                onChange={(event) => setFolderTitleDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    saveFolderTitle();
-                  }
-                  if (event.key === "Escape") {
-                    setFolderTitleDraft(activeFolder.title);
-                    setIsRenamingFolder(false);
-                  }
-                }}
-                value={folderTitleDraft}
-              />
-            ) : (
-              <h1
-                id="folder-panel-title"
-                onDoubleClick={() => setIsRenamingFolder(true)}
-                title="Double-click to rename"
-              >
-                {activeFolder.title}
-              </h1>
-            )}
-            <span>{activeFolder.shortcuts.length} shortcuts</span>
+          <div className="folder-header-leading">
+            <span
+              aria-hidden="true"
+              className="folder-header-badge"
+              style={{ backgroundColor: activeFolder.icon.background }}
+            >
+              <FolderGlyph size={18} strokeWidth={2.2} />
+            </span>
+            <div>
+              {isRenamingFolder ? (
+                <input
+                  aria-label="Folder name"
+                  autoFocus
+                  className="folder-title-input"
+                  id="folder-panel-title"
+                  onBlur={saveFolderTitle}
+                  onChange={(event) => setFolderTitleDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      saveFolderTitle();
+                    }
+                    if (event.key === "Escape") {
+                      setFolderTitleDraft(activeFolder.title);
+                      setIsRenamingFolder(false);
+                    }
+                  }}
+                  value={folderTitleDraft}
+                />
+              ) : (
+                <div className="folder-title-row">
+                  <h1
+                    id="folder-panel-title"
+                    onDoubleClick={() => setIsRenamingFolder(true)}
+                    title="Double-click to rename"
+                  >
+                    {activeFolder.title}
+                  </h1>
+                  <button
+                    aria-label="Rename folder"
+                    className="folder-rename-button"
+                    onClick={() => setIsRenamingFolder(true)}
+                    title="Rename folder"
+                    type="button"
+                  >
+                    <Pencil size={14} strokeWidth={2.3} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              <span>{activeFolder.shortcuts.length} {activeFolder.shortcuts.length === 1 ? "shortcut" : "shortcuts"}</span>
+            </div>
           </div>
           <div className="folder-actions">
             <button className="modal-close" type="button" onClick={onClose} aria-label="Close">
-              <span aria-hidden="true">×</span>
+              <span>Close</span>
+              <span className="modal-close-icon" aria-hidden="true">
+                <X size={13} strokeWidth={2.5} />
+              </span>
             </button>
           </div>
         </div>
 
         <div className="folder-grid" ref={folderGridRef} onDrop={handleFolderGridDrop}>
-          {activeFolder.shortcuts.map((shortcut) => {
+          {activeFolder.shortcuts.map((shortcut, index) => {
             const shift = getChildShift(shortcut.id);
-            const shiftStyle = shift.x !== 0 || shift.y !== 0 ? { transform: `translate(${shift.x}px, ${shift.y}px)` } : {};
+            const tileStyle = {
+              ...(shift.x !== 0 || shift.y !== 0 ? { transform: `translate(${shift.x}px, ${shift.y}px)` } : {}),
+              animationDelay: `${Math.min(index * 16, 120)}ms`
+            };
 
             return (
             <div
@@ -506,7 +611,7 @@ export function FolderPanel({
                 }
               }}
               onDrop={(event) => handleChildDrop(event, shortcut.id)}
-              style={shiftStyle}
+              style={tileStyle}
             >
               <a
                 className="quick-link-launch"
@@ -539,28 +644,34 @@ export function FolderPanel({
           );
           })}
         </div>
-      </section>
+        <footer className="folder-panel-footer">
+          Drag shortcuts to reorder, or drag outside to move back to the grid.
+        </footer>
+      </motion.section>
 
-      {/* Custom drag overlay — tile follows the cursor while dragging within the folder */}
-      {draggedShortcutId && overlayPos && (() => {
-        const tile = tabState.tiles[draggedShortcutId];
-        if (!tile || tile.kind !== "shortcut") return null;
-        return (
-          <div
-            className="drag-overlay-tile"
-            style={{
-              position: "fixed",
-              left: overlayPos.x - overlayOffset.x,
-              top: overlayPos.y - overlayOffset.y,
-              pointerEvents: "none",
-              zIndex: 9999,
-            }}
-          >
-            <ShortcutIcon shortcut={tile} />
-            <span className="quick-link-title">{tile.title}</span>
-          </div>
-        );
-      })()}
-    </div>
+      {/* Custom drag overlay portaled to document.body so viewport coordinates stay accurate */}
+      {draggedShortcutId && overlayPos && typeof document !== "undefined"
+        ? (() => {
+            const tile = tabState.tiles[draggedShortcutId];
+            if (!tile || tile.kind !== "shortcut") return null;
+            return createPortal(
+              <div
+                className="drag-overlay-tile"
+                style={{
+                  position: "fixed",
+                  left: overlayPos.x,
+                  top: overlayPos.y,
+                  pointerEvents: "none",
+                  zIndex: 9999
+                }}
+              >
+                <ShortcutIcon shortcut={tile} />
+                <span className="quick-link-title">{tile.title}</span>
+              </div>,
+              document.body
+            );
+          })()
+        : null}
+    </motion.div>
   );
 }

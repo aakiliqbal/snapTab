@@ -1,5 +1,6 @@
 import type { BrandIconId } from "./brandIcons";
 import {
+  MIN_WIDGET_SPAN,
   defaultCanvasState,
   type CanvasState,
   type DateTimeClockMode,
@@ -9,6 +10,7 @@ import {
   type DateTimeShortSeparator,
   type RssDisplayMode,
   type RssFeedMode,
+  type ShortcutPageAnimation,
   type WeatherDisplayMode,
   type WeatherUnits
 } from "./canvas";
@@ -539,6 +541,7 @@ function normalizeShortcutGridWidget(
       openInNewTab: typeof settings.openInNewTab === "boolean" ? settings.openInNewTab : fallback.settings.openInNewTab,
       showLabels: typeof settings.showLabels === "boolean" ? settings.showLabels : fallback.settings.showLabels,
       showPageDots: typeof settings.showPageDots === "boolean" ? settings.showPageDots : fallback.settings.showPageDots,
+      pageAnimation: isShortcutPageAnimation(settings.pageAnimation) ? settings.pageAnimation : fallback.settings.pageAnimation,
       visual: normalizeWidgetVisualSettings(settings.visual, fallback.settings.visual)
     }
   };
@@ -717,12 +720,16 @@ function normalizeWidgetPlacement(value: unknown, fallback: CanvasState["widgets
   }
 
   return {
-    x: clampInteger(value.x, 0, 80, fallback.x),
-    y: clampInteger(value.y, 0, 80, fallback.y),
-    width: clampInteger(value.width, 1, 80, fallback.width),
-    height: clampInteger(value.height, 1, 80, fallback.height),
+    x: roundPlacementNumber(clampNumber(value.x, 0, 80, fallback.x)),
+    y: roundPlacementNumber(clampNumber(value.y, 0, 80, fallback.y)),
+    width: roundPlacementNumber(clampNumber(value.width, MIN_WIDGET_SPAN, 80, fallback.width)),
+    height: roundPlacementNumber(clampNumber(value.height, MIN_WIDGET_SPAN, 80, fallback.height)),
     zIndex: clampInteger(value.zIndex, 0, 100, fallback.zIndex)
   };
+}
+
+function roundPlacementNumber(value: number) {
+  return Math.round(value * 1000) / 1000;
 }
 
 function matchesPlacement(value: Record<string, unknown>, placement: CanvasState["widgets"]["search"]["placement"]) {
@@ -1003,6 +1010,18 @@ function isSearchVerticalId(value: unknown): value is SearchVerticalId {
 
 function isGridLayoutPresetId(value: unknown): value is GridLayoutPresetId {
   return typeof value === "string" && value in gridLayoutPresets;
+}
+
+function isShortcutPageAnimation(value: unknown): value is ShortcutPageAnimation {
+  return (
+    value === "slide" ||
+    value === "cube" ||
+    value === "stack" ||
+    value === "wheel" ||
+    value === "accordion" ||
+    value === "fade" ||
+    value === "none"
+  );
 }
 
 function isWeatherUnits(value: unknown): value is WeatherUnits {

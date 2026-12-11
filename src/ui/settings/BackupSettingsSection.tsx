@@ -10,7 +10,7 @@ export function BackupSettingsSection({
   importBackup
 }: BackupSettingsSectionProps) {
   return (
-    <section className="settings-group">
+    <section className="settings-group" id="settings-section-backup">
       <h2>Backup</h2>
       <div className="settings-action-row">
         <button className="launcher-action" type="button" onClick={exportBackup} aria-label="Export JSON backup">

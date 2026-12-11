@@ -25,7 +25,7 @@ export type IconPoint = {
 export const ICON_CROP_STAGE_SIZE = 300;
 
 /** Saved icon edge length in pixels. */
-export const ICON_CROP_OUTPUT_SIZE = 256;
+export const ICON_CROP_OUTPUT_SIZE = 512;
 
 export const ICON_CROP_MIN_ZOOM = 0.05;
 export const ICON_CROP_MAX_ZOOM = 6;

@@ -1,4 +1,6 @@
 import { CSSProperties, Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Check, LayoutGrid, Settings, SlidersHorizontal } from "lucide-react";
+import { AnimatePresence, MotionConfig } from "motion/react";
 import { getThemePreset } from "../../domain/themes";
 import { subscribeToExternalTabStateChanges, useTabStore } from "../../stores/useTabStore";
 import { useHydrationStore } from "../../stores/useHydrationStore";
@@ -19,6 +21,7 @@ export function App() {
   const hydrationError = useHydrationStore((state) => state.hydrationError);
   const [query, setQuery] = useState("");
   const [isCanvasEditMode, setIsCanvasEditMode] = useState(false);
+  const [canvasMenuTrigger, setCanvasMenuTrigger] = useState<{ nonce: number; x: number; y: number } | null>(null);
   const [outgoingDragSource, setOutgoingDragSource] = useState<DragSource | null>(null);
   const wallpaperVideoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -102,115 +105,146 @@ export function App() {
   }
 
   return (
-    <main className="new-tab" data-theme={theme.id} style={layoutStyle}>
-      <div className="wallpaper" aria-hidden="true">
-        {wallpaperSource?.kind === "image" ? (
-          <img className="wallpaper-media" src={wallpaperSource.url} alt="" />
-        ) : wallpaperSource?.kind === "video" ? (
-          <video
-            className="wallpaper-media"
-            ref={wallpaperVideoRef}
-            src={wallpaperSource.url}
-            autoPlay
-            loop
-            muted
-            playsInline
-          />
-        ) : null}
-      </div>
-
-      <section className="workspace" aria-label="New tab workspace">
-        <div className="toolbar">
-          <button
-            className={`edit-mode-button${isCanvasEditMode ? " active" : ""}`}
-            type="button"
-            aria-pressed={isCanvasEditMode}
-            aria-label={isCanvasEditMode ? "Turn off canvas edit mode" : "Turn on canvas edit mode"}
-            onClick={() => setIsCanvasEditMode((current) => !current)}
-          >
-            {isCanvasEditMode ? "Done" : "Edit"}
-          </button>
-          <button
-            className="settings-button"
-            type="button"
-            aria-label="Open settings menu"
-            onClick={() => controller.setIsSettingsDrawerOpen(true)}
-          >
-            <span className="gear-icon" aria-hidden="true">
-              ⚙
-            </span>
-          </button>
+    <MotionConfig reducedMotion="user">
+      <main className="new-tab" data-theme={theme.id} style={layoutStyle}>
+        <div className="wallpaper" aria-hidden="true">
+          {wallpaperSource?.kind === "image" ? (
+            <img className="wallpaper-media" src={wallpaperSource.url} alt="" />
+          ) : wallpaperSource?.kind === "video" ? (
+            <video
+              className="wallpaper-media"
+              ref={wallpaperVideoRef}
+              src={wallpaperSource.url}
+              autoPlay
+              loop
+              muted
+              playsInline
+            />
+          ) : null}
         </div>
 
-        <CanvasWidgetHost
-          canvasMetrics={canvasMetrics}
-          controller={controller}
-          isCanvasEditMode={isCanvasEditMode}
-          outgoingDragSource={outgoingDragSource}
-          query={query}
-          setOutgoingDragSource={setOutgoingDragSource}
-          setQuery={setQuery}
-          tabState={tabState}
-        />
-      </section>
+        <section className="workspace" aria-label="New tab workspace">
+          <div className="toolbar">
+            {isCanvasEditMode ? (
+              <button
+                className="toolbar-widgets-button"
+                type="button"
+                aria-label="Manage widgets"
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setCanvasMenuTrigger((current) => ({
+                    nonce: (current?.nonce ?? 0) + 1,
+                    x: rect.left,
+                    y: rect.bottom + 8
+                  }));
+                }}
+              >
+                <LayoutGrid size={16} strokeWidth={2.3} aria-hidden="true" />
+                <span>Widgets</span>
+              </button>
+            ) : null}
+            <button
+              className={`edit-mode-button${isCanvasEditMode ? " active" : ""}`}
+              type="button"
+              aria-pressed={isCanvasEditMode}
+              aria-label={isCanvasEditMode ? "Turn off canvas edit mode" : "Turn on canvas edit mode"}
+              onClick={() => setIsCanvasEditMode((current) => !current)}
+            >
+              {isCanvasEditMode ? (
+                <Check size={16} strokeWidth={2.5} aria-hidden="true" />
+              ) : (
+                <SlidersHorizontal size={16} strokeWidth={2.3} aria-hidden="true" />
+              )}
+              <span>{isCanvasEditMode ? "Done" : "Edit"}</span>
+            </button>
+            <button
+              className="settings-button"
+              type="button"
+              aria-label="Open settings menu"
+              onClick={() => controller.setIsSettingsDrawerOpen(true)}
+            >
+              <span className="gear-icon" aria-hidden="true">
+                <Settings size={20} strokeWidth={2.1} />
+              </span>
+            </button>
+          </div>
 
-      <Suspense fallback={null}>
-        {controller.isSettingsDrawerOpen ? (
-          <SettingsDrawer
-            activeThemeId={tabState.themeId}
-            backupMessage={controller.backupMessage}
-            changeTheme={controller.changeTheme}
-            changeWallpaperSetting={controller.changeWallpaperSetting}
-            changeWidgetOpacity={controller.changeWidgetOpacity}
-            close={() => controller.setIsSettingsDrawerOpen(false)}
-            exportBackup={controller.exportBackup}
-            importBackup={controller.importBackup}
-            resetWallpaper={controller.resetWallpaper}
-            uploadWallpaper={controller.uploadWallpaper}
-            wallpaper={tabState.wallpaper}
-            wallpaperMessage={controller.wallpaperMessage}
-            widgetOpacity={tabState.widgetOpacity}
-          />
-        ) : null}
-
-        {controller.activeFolder ? (
-          <FolderPanel
-            activeFolder={controller.activeFolder}
-            activeShortcutPageIndex={controller.activeShortcutPage}
-            dispatchDropAction={controller.dispatchDropAction}
-            onClose={() => controller.setActiveFolderId(null)}
-            onEditShortcut={(shortcut) => controller.openEditShortcutDialog(shortcut, controller.activeFolder?.id ?? null)}
-            onRenameFolder={controller.renameFolder}
-            onStartOutgoingDrag={(source) => {
-              setOutgoingDragSource(source);
-            }}
+          <CanvasWidgetHost
+            canvasMenuTrigger={canvasMenuTrigger}
+            canvasMetrics={canvasMetrics}
+            controller={controller}
+            isCanvasEditMode={isCanvasEditMode}
+            outgoingDragSource={outgoingDragSource}
+            query={query}
+            setOutgoingDragSource={setOutgoingDragSource}
+            setQuery={setQuery}
             tabState={tabState}
           />
-        ) : null}
+        </section>
 
-        {controller.shortcutDraft ? (
-          <ShortcutModal
-            draft={controller.shortcutDraft}
-            iconRecommendations={controller.shortcutIconRecommendations}
-            onApplyRecommendedIcon={controller.chooseRecommendedIcon}
-            onChangeDraft={controller.setShortcutDraft}
-            onClose={() => controller.setShortcutDraft(null)}
-            onDelete={() => void controller.deleteShortcut()}
-            onSave={controller.saveShortcut}
-            iconMessage={controller.shortcutIconMessage}
-          />
-        ) : null}
+        <Suspense fallback={null}>
+          <AnimatePresence>
+            {controller.isSettingsDrawerOpen ? (
+              <SettingsDrawer
+                activeThemeId={tabState.themeId}
+                backupMessage={controller.backupMessage}
+                changeTheme={controller.changeTheme}
+                changeWallpaperSetting={controller.changeWallpaperSetting}
+                changeWidgetOpacity={controller.changeWidgetOpacity}
+                close={() => controller.setIsSettingsDrawerOpen(false)}
+                exportBackup={controller.exportBackup}
+                importBackup={controller.importBackup}
+                key="settings-drawer"
+                resetWallpaper={controller.resetWallpaper}
+                uploadWallpaper={controller.uploadWallpaper}
+                wallpaper={tabState.wallpaper}
+                wallpaperMessage={controller.wallpaperMessage}
+                widgetOpacity={tabState.widgetOpacity}
+              />
+            ) : null}
 
-        {controller.folderDraft ? (
-          <FolderModal
-            draft={controller.folderDraft}
-            onChangeDraft={controller.setFolderDraft}
-            onClose={() => controller.setFolderDraft(null)}
-            onDelete={() => void controller.deleteFolder()}
-            onSave={controller.saveFolder}
-          />
-        ) : null}
-      </Suspense>
-    </main>
+            {controller.activeFolder ? (
+              <FolderPanel
+                activeFolder={controller.activeFolder}
+                activeShortcutPageIndex={controller.activeShortcutPage}
+                dispatchDropAction={controller.dispatchDropAction}
+                key={`folder-panel-${controller.activeFolder.id}`}
+                onClose={() => controller.setActiveFolderId(null)}
+                onEditShortcut={(shortcut) => controller.openEditShortcutDialog(shortcut, controller.activeFolder?.id ?? null)}
+                onRenameFolder={controller.renameFolder}
+                onStartOutgoingDrag={(source) => {
+                  setOutgoingDragSource(source);
+                }}
+                originRect={controller.activeFolderOriginRect}
+                tabState={tabState}
+              />
+            ) : null}
+
+            {controller.shortcutDraft ? (
+              <ShortcutModal
+                draft={controller.shortcutDraft}
+                iconMessage={controller.shortcutIconMessage}
+                key="shortcut-modal"
+                onChangeDraft={controller.setShortcutDraft}
+                onClose={() => controller.setShortcutDraft(null)}
+                onDelete={() => void controller.deleteShortcut()}
+                onSave={controller.saveShortcut}
+              />
+            ) : null}
+
+            {controller.folderDraft ? (
+              <FolderModal
+                draft={controller.folderDraft}
+                key="folder-modal"
+                onChangeDraft={controller.setFolderDraft}
+                onClose={() => controller.setFolderDraft(null)}
+                onDelete={() => void controller.deleteFolder()}
+                onSave={controller.saveFolder}
+              />
+            ) : null}
+          </AnimatePresence>
+        </Suspense>
+      </main>
+    </MotionConfig>
   );
 }

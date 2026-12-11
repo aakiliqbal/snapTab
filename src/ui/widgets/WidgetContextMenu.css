@@ -7,10 +7,15 @@
 .widget-context-menu {
   position: fixed;
   display: grid;
-  width: min(320px, calc(100vw - 24px));
+  align-content: start;
+  grid-auto-rows: max-content;
+  width: min(328px, calc(100vw - 24px));
   max-height: min(680px, calc(100vh - 24px));
-  gap: 12px;
+  gap: 10px;
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--theme-accent, #7dd3fc) 35%, transparent) transparent;
   border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.18));
   border-radius: 22px;
   background: var(--theme-settings-bg, linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.82)), rgba(15, 23, 42, 0.84));
@@ -19,7 +24,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
   color: var(--theme-text, #f8fafc);
   padding: 14px;
-  left: min(var(--context-menu-x), calc(100vw - min(320px, calc(100vw - 24px)) - 12px));
+  left: min(var(--context-menu-x), calc(100vw - min(328px, calc(100vw - 24px)) - 12px));
   top: min(var(--context-menu-y), calc(100vh - min(680px, calc(100vh - 24px)) - 12px));
   backdrop-filter: blur(18px) saturate(1.25);
 }
@@ -89,10 +94,40 @@
 
 .widget-context-menu select {
   width: 100%;
-  height: 36px;
-  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.16));
-  border-radius: 12px;
+  height: 38px;
+  border: 1px solid var(--theme-input-border, var(--theme-border, rgba(255, 255, 255, 0.16)));
+  border-radius: var(--ui-control-radius, 10px);
   background: var(--theme-input-bg, rgba(15, 23, 42, 0.92));
   color: var(--theme-input-text, #f8fafc);
   padding: 0 10px;
+}
+
+.context-menu-footer {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--theme-border-subtle, rgba(255, 255, 255, 0.1));
+}
+
+.context-action-button {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  border: 1px solid color-mix(in srgb, var(--theme-accent, #7dd3fc) 42%, var(--theme-border, rgba(255, 255, 255, 0.16)));
+  border-radius: var(--ui-control-radius, 10px);
+  background: color-mix(in srgb, var(--theme-primary-bg, #0ea5e9) 14%, transparent);
+  color: var(--theme-modal-text, #f8fafc);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  transition:
+    border-color var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    background var(--ui-duration-fast, 140ms) var(--ui-ease-out);
+}
+
+.context-action-button:hover {
+  border-color: var(--theme-accent, #7dd3fc);
+  background: color-mix(in srgb, var(--theme-primary-bg, #0ea5e9) 24%, transparent);
 }

@@ -12,7 +12,6 @@
   justify-items: center;
   margin-top: 0;
   padding-top: clamp(58px, 9vh, 86px);
-  animation: shortcut-page-fade 220ms ease-out;
 }
 
 .shortcut-grid-widget {
@@ -20,11 +19,31 @@
   height: 100%;
 }
 
-.shortcut-grid-widget .quick-link-grid {
+.shortcut-grid-stage {
+  position: relative;
+  display: grid;
   width: 100%;
   height: calc(100% - var(--shortcut-footer-height, 56px));
+  grid-template-columns: 1fr;
+  column-gap: var(--grid-column-gap);
+  row-gap: var(--grid-row-gap);
+  padding-top: 18px;
+  overflow: hidden;
+}
+
+.shortcut-grid-stage.is-perspective {
+  perspective: 1100px;
+  transform-style: preserve-3d;
+}
+
+.shortcut-grid-widget .quick-link-grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   max-height: none;
   padding-top: 18px;
+  will-change: transform, opacity;
 }
 
 .shortcut-grid-widget .shortcut-page-footer {
@@ -63,50 +82,161 @@
   background: linear-gradient(270deg, color-mix(in srgb, var(--theme-accent, #ffffff) 42%, transparent), color-mix(in srgb, var(--theme-accent, #ffffff) 12%, transparent));
 }
 
+.shortcut-page-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.14));
+  border-radius: 999px;
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
+  padding: 5px 8px;
+  backdrop-filter: blur(12px);
+}
+
+.shortcut-page-arrow {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.14));
+  border-radius: 50%;
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
+  color: var(--theme-tile-label-text, rgba(255, 255, 255, 0.84));
+  cursor: pointer;
+  opacity: 0.72;
+  padding: 0;
+  transition:
+    opacity var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    background var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    transform var(--ui-duration-fast, 140ms) var(--ui-ease-out);
+}
+
+.shortcut-page-arrow:hover {
+  opacity: 1;
+  background: var(--theme-surface-hover, rgba(255, 255, 255, 0.16));
+}
+
+.shortcut-page-arrow:active {
+  transform: scale(0.92);
+}
+
 .shortcut-page-dots {
   display: flex;
-  gap: 14px;
+  gap: 10px;
+  align-items: center;
   justify-content: center;
-  padding-top: 18px;
 }
 
 .shortcut-page-dots button {
-  width: 12px;
-  height: 12px;
+  position: relative;
+  width: 10px;
+  height: 10px;
   border: 0;
-  border-radius: 50%;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--theme-tile-label-text, #ffffff) 38%, transparent);
   cursor: pointer;
   padding: 0;
+  transition:
+    width 200ms var(--ui-ease-out),
+    background var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    transform var(--ui-duration-fast, 140ms) var(--ui-ease-out);
+}
+
+.shortcut-page-dots button::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.shortcut-page-dots button:hover {
+  background: color-mix(in srgb, var(--theme-tile-label-text, #ffffff) 68%, transparent);
 }
 
 .shortcut-page-dots button.active,
 .shortcut-page-dots button[aria-current="page"] {
+  width: 24px;
   background: var(--theme-tile-label-text, rgba(255, 255, 255, 0.96));
-}
-
-@keyframes shortcut-page-fade {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .quick-link-grid {
-    animation: none;
-  }
-
-  .quick-link.drop-center .quick-link-icon {
-    animation: none;
-  }
 }
 
 @media (max-width: 760px) {
   .quick-link-grid {
     width: min(100%, 920px);
   }
+}
+
+.shortcut-anim-preview-card {
+  display: grid;
+  gap: 8px;
+  border-radius: 16px;
+  background: var(--theme-settings-card-bg, rgba(255, 255, 255, 0.06));
+  padding: 10px 12px;
+}
+
+.shortcut-anim-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shortcut-anim-preview-header span {
+  color: var(--theme-muted-text, rgba(241, 245, 249, 0.78));
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.shortcut-anim-preview-header button {
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.16));
+  border-radius: 999px;
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
+  color: var(--theme-text, #f8fafc);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 10px;
+  transition:
+    background var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    transform var(--ui-duration-fast, 140ms) var(--ui-ease-out);
+}
+
+.shortcut-anim-preview-header button:hover {
+  background: var(--theme-surface-hover, rgba(255, 255, 255, 0.16));
+}
+
+.shortcut-anim-preview-header button:active {
+  transform: scale(0.95);
+}
+
+.shortcut-anim-preview-stage {
+  position: relative;
+  height: 76px;
+  overflow: hidden;
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.12));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--theme-input-bg, #0f172a) 72%, transparent);
+}
+
+.shortcut-anim-preview-stage.is-perspective {
+  perspective: 520px;
+  transform-style: preserve-3d;
+}
+
+.shortcut-anim-preview-page {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  place-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.shortcut-anim-preview-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }

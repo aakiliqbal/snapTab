@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { Minus, Plus, X } from "lucide-react";
+import { motion } from "motion/react";
+import { useDialogFocus } from "../modals/useDialogFocus";
 import {
   clampIconOffset,
   fillIconTransform,
@@ -12,6 +15,8 @@ import {
   type IconImageSize
 } from "../../domain/iconCrop";
 import { bakeIconCrop, isRemoteImageSource, loadImageSource, removeImageBackground } from "../../infrastructure/imageProcessing";
+import { getThemePreset } from "../../domain/themes";
+import { useTabStore } from "../../stores/useTabStore";
 
 export type IconStudioResult = {
   imageDataUrl: string | null;
@@ -23,6 +28,7 @@ type IconStudioProps = {
   initialEditable: boolean;
   initialBackground: string;
   initialRemoveBackground?: boolean;
+  initialTrimAfterBackgroundRemoval?: boolean;
   onApply: (result: IconStudioResult) => void;
   onClose: () => void;
 };
@@ -50,6 +56,7 @@ export function IconStudio({
   initialEditable,
   initialBackground,
   initialRemoveBackground = false,
+  initialTrimAfterBackgroundRemoval = false,
   onApply,
   onClose
 }: IconStudioProps) {
@@ -66,6 +73,10 @@ export function IconStudio({
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const studioRef = useRef<HTMLElement | null>(null);
+  const themeId = useTabStore((state) => state.themeId);
+  const theme = getThemePreset(themeId);
+  useDialogFocus(studioRef);
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; origin: IconCropTransform } | null>(null);
   const previousSizeRef = useRef<IconImageSize | null>(null);
 
@@ -79,7 +90,10 @@ export function IconStudio({
     let cancelled = false;
     setProcessing(true);
 
-    removeImageBackground(source, 1024)
+    removeImageBackground(source, 1024, {
+      tightenSquare: initialTrimAfterBackgroundRemoval,
+      outputSize: 512
+    })
       .then((dataUrl) => {
         if (!cancelled) {
           setProcessedSource(dataUrl);
@@ -100,7 +114,7 @@ export function IconStudio({
     return () => {
       cancelled = true;
     };
-  }, [editable, processedSource, removeBackground, source]);
+  }, [editable, initialTrimAfterBackgroundRemoval, processedSource, removeBackground, source]);
 
   useEffect(() => {
     let cancelled = false;
@@ -333,16 +347,32 @@ export function IconStudio({
   }
 
   return createPortal(
-    <div
+    <motion.div
+      animate={{ opacity: 1 }}
       className="icon-studio-backdrop"
-      role="presentation"
+      data-theme={theme.id}
+      exit={{ opacity: 0 }}
+      initial={{ opacity: 0 }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
         }
       }}
+      role="presentation"
+      style={theme.tokens as CSSProperties}
+      transition={{ duration: 0.16, ease: "easeOut" }}
     >
-      <section className="icon-studio" role="dialog" aria-modal="true" aria-label="Customize icon">
+      <motion.section
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        aria-label="Customize icon"
+        aria-modal="true"
+        className="icon-studio"
+        exit={{ opacity: 0, scale: 0.97, y: 8 }}
+        initial={{ opacity: 0, scale: 0.97, y: 12 }}
+        ref={studioRef}
+        role="dialog"
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+      >
         <header className="icon-studio-header">
           <div>
             <h2>Customize icon</h2>
@@ -350,38 +380,71 @@ export function IconStudio({
           </div>
           <button className="modal-close" type="button" onClick={onClose} aria-label="Close icon editor">
             <span>Close</span>
-            <span aria-hidden="true">×</span>
+            <span className="modal-close-icon" aria-hidden="true">
+              <X size={13} strokeWidth={2.5} />
+            </span>
           </button>
         </header>
 
-        <div
-          className={`icon-studio-stage${isDragging ? " grabbing" : ""}${editable ? "" : " static"}`}
-          ref={stageRef}
-          style={stageStyle}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
-          onDoubleClick={() => {
-            if (editable) {
-              resetFill();
-            }
-          }}
-        >
-          {image ? (
-            <img
-              alt=""
-              draggable={false}
-              src={displaySource}
-              style={editable && imageStyle ? imageStyle : undefined}
-              className={editable ? "" : "contained"}
-            />
-          ) : null}
-          {processing ? <span className="icon-studio-processing">Preparing…</span> : null}
+        <div className="icon-studio-workspace">
+          <div
+            className={`icon-studio-stage${isDragging ? " grabbing" : ""}${editable ? "" : " static"}`}
+            ref={stageRef}
+            style={stageStyle}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onDoubleClick={() => {
+              if (editable) {
+                resetFill();
+              }
+            }}
+          >
+            {image ? (
+              <img
+                alt=""
+                draggable={false}
+                src={displaySource}
+                style={editable && imageStyle ? imageStyle : undefined}
+                className={editable ? "" : "contained"}
+              />
+            ) : null}
+            {processing ? <span className="icon-studio-processing">Preparing…</span> : null}
+          </div>
+
+          <div className="icon-studio-previews" aria-label="Icon preview">
+            <figure>
+              <span className="icon-studio-preview large" style={stageStyle}>
+                {image ? (
+                  <img
+                    alt=""
+                    src={displaySource}
+                    style={editable && imageStyle ? imageStyle : undefined}
+                    className={editable ? "" : "contained"}
+                  />
+                ) : null}
+              </span>
+              <figcaption>Tile</figcaption>
+            </figure>
+            <figure>
+              <span className="icon-studio-preview small" style={stageStyle}>
+                {image ? (
+                  <img
+                    alt=""
+                    src={displaySource}
+                    style={editable && imageStyle ? imageStyle : undefined}
+                    className={editable ? "" : "contained"}
+                  />
+                ) : null}
+              </span>
+              <figcaption>Small</figcaption>
+            </figure>
+          </div>
         </div>
 
         {editable ? (
-          <>
+          <div className="icon-studio-controls-group">
             <div className="icon-studio-toolbar">
               <button type="button" className="secondary-button" onClick={resetFit}>
                 Fit
@@ -395,7 +458,7 @@ export function IconStudio({
                 aria-label="Zoom out"
                 onClick={() => setZoomPercent(Math.round(transform.zoom * 100 / 1.25))}
               >
-                −
+                <Minus size={14} strokeWidth={2.5} aria-hidden="true" />
               </button>
               <input
                 aria-label="Zoom"
@@ -412,39 +475,20 @@ export function IconStudio({
                 aria-label="Zoom in"
                 onClick={() => setZoomPercent(Math.round(transform.zoom * 100 * 1.25))}
               >
-                +
+                <Plus size={14} strokeWidth={2.5} aria-hidden="true" />
               </button>
               <span className="icon-studio-zoom-value" aria-live="polite">
                 {Math.round(transform.zoom * 100)}%
               </span>
             </div>
             <p className="icon-studio-hint">Scroll to zoom at the cursor, drag to move, and use arrow keys to nudge.</p>
-          </>
+          </div>
         ) : (
           <p className="icon-studio-hint">
-            Google's icon service does not allow editing its pictures, so this icon will be used as-is. Use the high-resolution
-            fetch again later or upload your own image to crop it.
+            This website restricts direct pixel editing, so its icon will be saved as-is. Upload your own image file to
+            crop it.
           </p>
         )}
-
-        <div className="icon-studio-previews" aria-label="Icon preview">
-          <figure>
-            <span className="icon-studio-preview large" style={stageStyle}>
-              {image ? (
-                <img alt="" src={displaySource} style={editable && imageStyle ? imageStyle : undefined} className={editable ? "" : "contained"} />
-              ) : null}
-            </span>
-            <figcaption>Icon</figcaption>
-          </figure>
-          <figure>
-            <span className="icon-studio-preview small" style={stageStyle}>
-              {image ? (
-                <img alt="" src={displaySource} style={editable && imageStyle ? imageStyle : undefined} className={editable ? "" : "contained"} />
-              ) : null}
-            </span>
-            <figcaption>Small</figcaption>
-          </figure>
-        </div>
 
         <div className="icon-studio-colors">
           <span>Background</span>
@@ -492,8 +536,8 @@ export function IconStudio({
             {isSaving ? "Saving…" : "Use icon"}
           </button>
         </div>
-      </section>
-    </div>,
+      </motion.section>
+    </motion.div>,
     document.body
   );
 }

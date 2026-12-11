@@ -4,3 +4,276 @@
   inset: 0;
   overflow: hidden;
 }
+
+.canvas-grid-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 24%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 24%, transparent) 1px,
+      transparent 1px
+    ),
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 44%, transparent) 1.25px,
+      transparent 1.25px
+    );
+  background-size: var(--canvas-cell-width) var(--canvas-cell-height);
+  background-position: 0 0;
+  opacity: 0.78;
+  animation: canvas-grid-fade 180ms var(--ui-ease-out);
+}
+
+.canvas-grid-overlay.subgrid-half {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 28%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 28%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 13%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 13%, transparent) 1px,
+      transparent 1px
+    ),
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 46%, transparent) 1.25px,
+      transparent 1.25px
+    );
+  background-size:
+    var(--canvas-cell-width) var(--canvas-cell-height),
+    var(--canvas-cell-width) var(--canvas-cell-height),
+    calc(var(--canvas-cell-width) / 2) calc(var(--canvas-cell-height) / 2),
+    calc(var(--canvas-cell-width) / 2) calc(var(--canvas-cell-height) / 2),
+    var(--canvas-cell-width) var(--canvas-cell-height);
+}
+
+.canvas-grid-overlay.subgrid-quarter {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 30%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 30%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 17%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 17%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 10%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 10%, transparent) 1px,
+      transparent 1px
+    ),
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--theme-accent, #7dd3fc) 48%, transparent) 1.25px,
+      transparent 1.25px
+    );
+  background-size:
+    var(--canvas-cell-width) var(--canvas-cell-height),
+    var(--canvas-cell-width) var(--canvas-cell-height),
+    calc(var(--canvas-cell-width) / 2) calc(var(--canvas-cell-height) / 2),
+    calc(var(--canvas-cell-width) / 2) calc(var(--canvas-cell-height) / 2),
+    calc(var(--canvas-cell-width) / 4) calc(var(--canvas-cell-height) / 4),
+    calc(var(--canvas-cell-width) / 4) calc(var(--canvas-cell-height) / 4),
+    var(--canvas-cell-width) var(--canvas-cell-height);
+}
+
+.canvas-grid-step-bar {
+  position: fixed;
+  z-index: 32;
+  top: 18px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.18));
+  border-radius: 999px;
+  background: var(--theme-settings-bg, rgba(15, 23, 42, 0.88));
+  color: var(--theme-text, #f8fafc);
+  padding: 5px 8px 5px 12px;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.34);
+  transform: translateX(-50%);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+
+.canvas-grid-step-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--theme-muted-text, rgba(226, 232, 240, 0.82));
+  white-space: nowrap;
+}
+
+.canvas-grid-step-options {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 999px;
+  background: var(--theme-settings-card-bg, rgba(255, 255, 255, 0.06));
+  padding: 3px;
+}
+
+.canvas-grid-step-options button {
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--theme-muted-text, rgba(226, 232, 240, 0.78));
+  cursor: pointer;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  padding: 0 9px;
+  transition:
+    background var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    color var(--ui-duration-fast, 140ms) var(--ui-ease-out);
+}
+
+.canvas-grid-step-options button:hover {
+  color: var(--theme-text, #ffffff);
+}
+
+.canvas-grid-step-options button.active {
+  background: var(--theme-primary-bg, #38bdf8);
+  color: var(--theme-primary-text, #082f49);
+}
+
+.canvas-drop-preview {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  border: 2px dashed color-mix(in srgb, var(--theme-accent, #7dd3fc) 88%, transparent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--theme-accent, #7dd3fc) 18%, transparent);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 12px 32px rgba(0, 0, 0, 0.2);
+  transition:
+    left 70ms linear,
+    top 70ms linear,
+    width 70ms linear,
+    height 70ms linear,
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.canvas-drop-preview.invalid {
+  border-color: rgba(248, 113, 113, 0.92);
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.canvas-drop-readout {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  border-radius: 999px;
+  background: var(--theme-modal-surface-bg, rgba(15, 23, 42, 0.92));
+  color: var(--theme-modal-text, #f8fafc);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  padding: 4px 9px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24);
+  white-space: nowrap;
+}
+
+.canvas-drop-preview.invalid .canvas-drop-readout {
+  background: rgba(153, 27, 27, 0.94);
+  color: #fee2e2;
+}
+
+.canvas-alignment-guide {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.canvas-alignment-guide.vertical {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  border-left: 1.5px dashed color-mix(in srgb, var(--theme-accent-strong, #38bdf8) 86%, transparent);
+}
+
+.canvas-alignment-guide.horizontal {
+  left: 0;
+  right: 0;
+  height: 1px;
+  border-top: 1.5px dashed color-mix(in srgb, var(--theme-accent-strong, #38bdf8) 86%, transparent);
+}
+
+.canvas-alignment-guide span {
+  position: absolute;
+  top: 10px;
+  left: 6px;
+  border-radius: 999px;
+  background: var(--theme-accent-strong, #38bdf8);
+  color: var(--theme-primary-text, #082f49);
+  font-size: 10px;
+  font-weight: 850;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.canvas-alignment-guide.horizontal span {
+  top: 6px;
+  left: 12px;
+}
+
+@keyframes canvas-grid-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 0.72;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-grid-overlay {
+    animation: none;
+  }
+
+  .canvas-drop-preview {
+    transition: none;
+  }
+}
