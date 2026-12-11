@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useMemo, type DragEvent } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo, type CSSProperties, type DragEvent } from "react";
 import { createPortal } from "react-dom";
 import { Folder as FolderGlyph, Pencil, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
@@ -50,6 +50,11 @@ export function FolderPanel({
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropPosition, setDropPosition] = useState<"left" | "right">("left");
   const [overlayPos, setOverlayPos] = useState<{ x: number; y: number } | null>(null);
+  const [overlayVars, setOverlayVars] = useState<CSSProperties>({
+    "--icon-size": "86px",
+    "--quick-link-label-font-size": "16px",
+    "--quick-link-tile-gap": "12px"
+  } as CSSProperties);
   const [overlayOffset, setOverlayOffset] = useState({ x: 40, y: 40 });
   const [isRenamingFolder, setIsRenamingFolder] = useState(false);
   const [folderTitleDraft, setFolderTitleDraft] = useState(activeFolder.title);
@@ -125,14 +130,14 @@ export function FolderPanel({
     }
     const handleMove = (e: MouseEvent) => setOverlayPos({ x: e.clientX, y: e.clientY });
     const handleEnd = () => clearDrag();
-    window.addEventListener("dragover", handleMove);
+    window.addEventListener("dragover", handleMove, true);
     window.addEventListener("dragend", handleEnd);
     window.addEventListener("drop", handleEnd);
     window.addEventListener("mouseup", handleEnd);
     window.addEventListener("pointerdown", handleEnd);
     window.addEventListener("blur", handleEnd);
     return () => {
-      window.removeEventListener("dragover", handleMove);
+      window.removeEventListener("dragover", handleMove, true);
       window.removeEventListener("dragend", handleEnd);
       window.removeEventListener("drop", handleEnd);
       window.removeEventListener("mouseup", handleEnd);
@@ -164,6 +169,15 @@ export function FolderPanel({
   const handleDragStart = useCallback(
     (event: DragEvent<HTMLElement>, shortcut: { id: string }) => {
       const rect = event.currentTarget.getBoundingClientRect();
+      const computed = folderGridRef.current ? window.getComputedStyle(folderGridRef.current) : null;
+      const iconSize = computed?.getPropertyValue("--icon-size").trim() || "86px";
+      const labelFontSize = computed?.getPropertyValue("--quick-link-label-font-size").trim() || "16px";
+      const tileGap = computed?.getPropertyValue("--quick-link-tile-gap").trim() || "12px";
+      setOverlayVars({
+        "--icon-size": iconSize,
+        "--quick-link-label-font-size": labelFontSize,
+        "--quick-link-tile-gap": tileGap
+      } as CSSProperties);
       setInitialRects(captureTileRects(folderGridRef.current, ".folder-item"));
       setOverlayOffset({
         x: event.clientX - rect.left,
@@ -288,7 +302,8 @@ export function FolderPanel({
           shortcutId: draggedShortcutId,
           folderId: activeFolder.id,
           pageId: activePageId,
-          index: activeFolder.childIds.indexOf(draggedShortcutId)
+          index: activeFolder.childIds.indexOf(draggedShortcutId),
+          initialPosition: { x: event.clientX, y: event.clientY }
         };
         onStartOutgoingDrag(source);
         onClose(); // Reveal the main grid so the user can drop precisely
@@ -316,26 +331,33 @@ export function FolderPanel({
         const tileId = tileKey.includes(":") ? tileKey.split(":").slice(1).join(":") : tileKey;
         const tile = tabState.tiles[tileId];
         const dropPos = tileEl ? getDropPosition(event.clientX, tileEl.getBoundingClientRect()) : "right";
+        const tileIndex = targetPage?.tileIds.indexOf(tileId) ?? -1;
+        const atIndex =
+          dropPos === "right"
+            ? tileIndex >= 0 ? tileIndex + 1 : (targetPage?.tileIds.length ?? 0)
+            : tileIndex >= 0 ? tileIndex : 0;
 
-        if (tile?.kind === "folder" && tileId !== activeFolder.id && dropPos === "center") {
-          dispatchDropAction({
-            type: "ADD_TO_FOLDER",
-            sourceTileId: draggedShortcutId,
-            folderId: tileId
-          });
-        } else {
-          const tileIndex = targetPage?.tileIds.indexOf(tileId) ?? -1;
-          const atIndex =
-            dropPos === "right"
-              ? tileIndex >= 0 ? tileIndex + 1 : (targetPage?.tileIds.length ?? 0)
-              : tileIndex >= 0 ? tileIndex : 0;
-          dispatchDropAction({
-            type: "PROMOTE",
-            tileId: draggedShortcutId,
-            fromFolderId: activeFolder.id,
-            toPageId: targetPageId,
-            toIndex: atIndex
-          });
+        if (tile) {
+          const action = createDropAction(
+            {
+              kind: "folder-child",
+              shortcutId: draggedShortcutId,
+              folderId: activeFolder.id,
+              pageId: targetPageId,
+              index: activeFolder.childIds.indexOf(draggedShortcutId)
+            },
+            {
+              kind: "top-level-tile",
+              tileKind: tile.kind,
+              tileId,
+              pageId: targetPageId,
+              index: atIndex,
+              zone: dropPos === "center" ? "center" : dropPos === "right" ? "trailing" : "leading"
+            }
+          );
+          if (action.type !== "CANCEL") {
+            dispatchDropAction(action);
+          }
         }
       } else {
         dispatchDropAction({
@@ -353,7 +375,7 @@ export function FolderPanel({
     },
     [
       draggedShortcutId,
-      activeFolder.id,
+      activeFolder.childIds,
       activePageId,
       activeShortcutPageIndex,
       tabState,
@@ -382,7 +404,8 @@ export function FolderPanel({
         shortcutId: draggedShortcutId,
         folderId: activeFolder.id,
         pageId: activePageId,
-        index: activeFolder.childIds.indexOf(draggedShortcutId)
+        index: activeFolder.childIds.indexOf(draggedShortcutId),
+        initialPosition: { x: event.clientX, y: event.clientY }
       });
       onClose();
     },
@@ -650,7 +673,7 @@ export function FolderPanel({
       </motion.section>
 
       {/* Custom drag overlay portaled to document.body so viewport coordinates stay accurate */}
-      {draggedShortcutId && overlayPos && typeof document !== "undefined"
+      {!outgoingDragStarted && draggedShortcutId && overlayPos && typeof document !== "undefined"
         ? (() => {
             const tile = tabState.tiles[draggedShortcutId];
             if (!tile || tile.kind !== "shortcut") return null;
@@ -658,6 +681,7 @@ export function FolderPanel({
               <div
                 className="drag-overlay-tile"
                 style={{
+                  ...overlayVars,
                   position: "fixed",
                   left: overlayPos.x,
                   top: overlayPos.y,

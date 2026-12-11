@@ -31,7 +31,7 @@ export function useNativeDragOverlayPointer(
       }
     };
 
-    window.addEventListener("dragover", handleMove);
+    window.addEventListener("dragover", handleMove, true);
     window.addEventListener("dragend", handleEnd);
     window.addEventListener("drop", handleEnd);
     window.addEventListener("mouseup", handleEnd);
@@ -40,7 +40,7 @@ export function useNativeDragOverlayPointer(
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
-      window.removeEventListener("dragover", handleMove);
+      window.removeEventListener("dragover", handleMove, true);
       window.removeEventListener("dragend", handleEnd);
       window.removeEventListener("drop", handleEnd);
       window.removeEventListener("mouseup", handleEnd);

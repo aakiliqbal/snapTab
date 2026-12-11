@@ -16,7 +16,7 @@ export function ShortcutIcon({ shortcut }: { shortcut: Shortcut }) {
       aria-hidden="true"
     >
       {shortcut.icon.type === "image" && imageUrl ? (
-        <img src={imageUrl} alt="" />
+        <img src={imageUrl} alt="" draggable={false} />
       ) : brandIcon ? (
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d={brandIcon.path} />

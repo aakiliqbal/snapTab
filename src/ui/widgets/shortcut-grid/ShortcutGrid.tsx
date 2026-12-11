@@ -69,11 +69,31 @@ export function ShortcutGrid({
     onSetActiveShortcutPage,
     pageCapacity,
     pageCount,
+    reducedMotion,
     tabState,
     visibleShortcutPageItems
   });
 
-  const { dragState, dropTargetKey, confirmedZone, dropPosition, isCombinePreview, activePageEdge, pageEdgeStyle, onTileDragStart, onTileDragOver, onTileDragLeave, onTileDrop, onTileDragEnd, onGridDragEnter, onGridDragOver, onGridDrop, getTileShift } = dragSession;
+  const {
+    dragState,
+    dropTargetKey,
+    confirmedZone,
+    dropPosition,
+    isCombinePreview,
+    activeDraggedKey,
+    isInPreviewGrid,
+    renderedItems,
+    activePageEdge,
+    pageEdgeStyle,
+    onTileDragStart,
+    onTileDragOver,
+    onTileDragLeave,
+    onTileDrop,
+    onTileDragEnd,
+    onGridDragEnter,
+    onGridDragOver,
+    onGridDrop
+  } = dragSession;
 
   const effectiveZone = confirmedZone ?? dropPosition;
   const hasDragSession = dragState !== null || outgoingDragSource !== null;
@@ -161,7 +181,7 @@ export function ShortcutGrid({
               ? backgroundSourceTile
                 ? [backgroundSourceTile]
                 : []
-              : visibleShortcutPageItems;
+              : renderedItems;
 
             return (
               <ShortcutPageLayer
@@ -170,19 +190,14 @@ export function ShortcutGrid({
                 key={`shortcut-page-${pageIndex}`}
               >
                 {itemsForLayer.map((tile: ShortcutPageItem, index: number) => {
-          const shift = isBackgroundSourcePage ? { x: 0, y: 0 } : getTileShift(tile.key);
-          const tileShiftStyle = (shift.x !== 0 || shift.y !== 0) ? {
-            transform: `translate(${shift.x}px, ${shift.y}px)`,
-            transition: reducedMotion ? 'none' : 'transform 100ms ease-out'
-          } : {};
-
           const isDragging = dragState?.sourceKey === tile.key;
+          const isPlaceholder = !isBackgroundSourcePage && isInPreviewGrid && activeDraggedKey === tile.key;
           const isDropTarget = !isBackgroundSourcePage && dropTargetKey === tile.key;
 
           let tileClassName = [
             "quick-link",
             tile.type === "folder" ? "folder-link" : "",
-            isDragging ? "dragging-origin" : "",
+            isPlaceholder ? "dragging-placeholder" : isDragging ? "dragging-origin" : "",
             isDropTarget && effectiveZone === "center" ? "drop-center" : "",
             isDropTarget && effectiveZone === "left" ? "drop-leading" : "",
             isDropTarget && effectiveZone === "right" ? "drop-trailing" : "",
@@ -196,8 +211,7 @@ export function ShortcutGrid({
                 data-tile-key={tile.key}
                 className={tileClassName}
                 style={{
-                  transition: reducedMotion ? 'none' : 'transform 150ms ease',
-                  ...tileShiftStyle
+                  transition: reducedMotion ? 'none' : 'transform 150ms ease'
                 }}
                 draggable={true}
                 onDragStart={(e) => onTileDragStart(e as unknown as React.DragEvent<HTMLElement>, tile.key, index)}
@@ -242,8 +256,7 @@ export function ShortcutGrid({
               data-tile-key={tile.key}
               className={tileClassName}
               style={{
-                transition: reducedMotion ? 'none' : 'transform 150ms ease',
-                ...tileShiftStyle
+                transition: reducedMotion ? 'none' : 'transform 150ms ease'
               }}
               draggable={true}
               onDragStart={(e) => onTileDragStart(e as unknown as React.DragEvent<HTMLElement>, tile.key, index)}
@@ -379,7 +392,7 @@ function FolderPreviewChild({ shortcut }: { shortcut: Shortcut }) {
   const imageUrl = useMediaAssetUrl(shortcut.icon.imageMediaId, shortcut.icon.imageDataUrl);
 
   if (shortcut.icon.type === "image" && imageUrl) {
-    return <img src={imageUrl} alt="" />;
+    return <img src={imageUrl} alt="" draggable={false} />;
   }
 
   if (brandIcon) {

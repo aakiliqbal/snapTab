@@ -32,6 +32,7 @@ describe("ShortcutGrid drag-outside cleanup", () => {
   let container: HTMLDivElement | undefined;
 
   afterEach(() => {
+    vi.useRealTimers();
     if (root) {
       act(() => root?.unmount());
     }
@@ -221,5 +222,208 @@ describe("ShortcutGrid drag-outside cleanup", () => {
       window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
     expect(document.body.querySelector(".drag-overlay-tile")).toBeNull();
+  });
+
+  it("places an outgoing folder shortcut between two parent shortcuts without oscillating or jumping to page end", () => {
+    const gridRef = { current: null as HTMLElement | null };
+    const dispatchDropAction = vi.fn();
+    const onClearOutgoingDrag = vi.fn();
+    const mkShortcut = (id: string, title: string) => ({
+      kind: "shortcut" as const,
+      id,
+      title,
+      url: `https://${id}.example.com`,
+      icon: { type: "fallback" as const, label: title.slice(0, 2).toUpperCase(), background: "#111827" }
+    });
+
+    const docs = mkShortcut("docs", "Docs");
+    const mail = mkShortcut("mail", "Mail");
+    const github = mkShortcut("github", "GitHub");
+    const notion = mkShortcut("notion", "Notion");
+    const reddit = mkShortcut("reddit", "Reddit");
+    const folderRecord = {
+      kind: "folder" as const,
+      id: "work-folder",
+      title: "Work",
+      icon: { type: "fallback" as const, label: "WK", background: "#64748b" },
+      childIds: ["notion", "reddit"]
+    };
+
+    const state: TabState = {
+      ...defaultTabState,
+      tiles: {
+        docs,
+        mail,
+        github,
+        notion,
+        reddit,
+        "work-folder": folderRecord
+      },
+      pages: [{ id: "page-1", tileIds: ["docs", "mail", "github", "work-folder"] }]
+    };
+
+    const visibleItems: ShortcutPageItem[] = [
+      { key: "shortcut:docs", type: "shortcut", shortcut: docs },
+      { key: "shortcut:mail", type: "shortcut", shortcut: mail },
+      { key: "shortcut:github", type: "shortcut", shortcut: github },
+      {
+        key: "folder:work-folder",
+        type: "folder",
+        folder: { ...folderRecord, shortcuts: [notion, reddit] }
+      }
+    ];
+
+    const host = mount(
+      <ShortcutGrid
+        activeShortcutPageIndex={0}
+        dragOverlayStyle={{}}
+        dispatchDropAction={dispatchDropAction}
+        gridRef={gridRef}
+        outgoingDragSource={{
+          kind: "folder-child",
+          shortcutId: "notion",
+          folderId: "work-folder",
+          pageId: "page-1",
+          index: 0,
+          initialPosition: { x: 240, y: 140 }
+        }}
+        onClearOutgoingDrag={onClearOutgoingDrag}
+        onEditShortcut={vi.fn()}
+        onSetActiveFolderId={vi.fn()}
+        onSetActiveShortcutPage={vi.fn()}
+        openInNewTab={true}
+        pageCapacity={12}
+        pageCount={1}
+        showLabels={true}
+        showPageDots={true}
+        tabState={state}
+        visibleShortcutPageItems={visibleItems}
+      />
+    );
+
+    const makeRect = (left: number, top: number, width = 100, height = 100) =>
+      ({
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+        x: left,
+        y: top,
+        toJSON: () => ({})
+      }) as DOMRect;
+
+    const stage = host.querySelector<HTMLElement>(".shortcut-grid-stage")!;
+    const docsEl = host.querySelector<HTMLElement>('[data-tile-key="shortcut:docs"]')!;
+    const mailEl = host.querySelector<HTMLElement>('[data-tile-key="shortcut:mail"]')!;
+    const githubEl = host.querySelector<HTMLElement>('[data-tile-key="shortcut:github"]')!;
+    const folderEl = host.querySelector<HTMLElement>('[data-tile-key="folder:work-folder"]')!;
+
+    stage.getBoundingClientRect = () => makeRect(80, 80, 620, 300);
+    docsEl.getBoundingClientRect = () => makeRect(100, 100, 100, 100);
+    mailEl.getBoundingClientRect = () => makeRect(230, 100, 100, 100);
+    githubEl.getBoundingClientRect = () => makeRect(360, 100, 100, 100);
+    folderEl.getBoundingClientRect = () => makeRect(490, 100, 100, 100);
+
+    // Re-render to ensure initial rects are captured with mocked bounding boxes
+    act(() => {
+      root?.render(
+        <ShortcutGrid
+          activeShortcutPageIndex={0}
+          dragOverlayStyle={{}}
+          dispatchDropAction={dispatchDropAction}
+          gridRef={gridRef}
+          outgoingDragSource={{
+            kind: "folder-child",
+            shortcutId: "notion",
+            folderId: "work-folder",
+            pageId: "page-1",
+            index: 0,
+            initialPosition: { x: 240, y: 140 }
+          }}
+          onClearOutgoingDrag={onClearOutgoingDrag}
+          onEditShortcut={vi.fn()}
+          onSetActiveFolderId={vi.fn()}
+          onSetActiveShortcutPage={vi.fn()}
+          openInNewTab={true}
+          pageCapacity={12}
+          pageCount={1}
+          showLabels={true}
+          showPageDots={true}
+          tabState={state}
+          visibleShortcutPageItems={visibleItems}
+        />
+      );
+    });
+
+    vi.useFakeTimers();
+
+    // Hover on the leading edge of Mail (index 1); after 200ms Notion enters the live grid
+    // as a placeholder between Docs and Mail and dissolves the 2-item source folder.
+    act(() => {
+      mailEl.dispatchEvent(createDragEvent("dragover", 240, 140));
+    });
+    expect(mailEl.classList.contains("drop-leading")).toBe(true);
+
+    act(() => {
+      vi.advanceTimersByTime(220);
+    });
+
+    const previewKeys = Array.from(host.querySelectorAll<HTMLElement>(".quick-link")).map((el) =>
+      el.getAttribute("data-tile-key")
+    );
+    expect(previewKeys).toEqual([
+      "shortcut:docs",
+      "shortcut:notion",
+      "shortcut:mail",
+      "shortcut:github",
+      "shortcut:reddit"
+    ]);
+    const notionPlaceholder = host.querySelector<HTMLElement>('[data-tile-key="shortcut:notion"]')!;
+    expect(notionPlaceholder.classList.contains("dragging-placeholder")).toBe(true);
+
+    // Update mocked layout rects for the new preview slots and verify subsequent dragover
+    // over the placeholder slot stays stable instead of oscillating or jumping to page end.
+    notionPlaceholder.getBoundingClientRect = () => makeRect(230, 100, 100, 100);
+    mailEl.getBoundingClientRect = () => makeRect(360, 100, 100, 100);
+    githubEl.getBoundingClientRect = () => makeRect(490, 100, 100, 100);
+    const redditEl = host.querySelector<HTMLElement>('[data-tile-key="shortcut:reddit"]')!;
+    redditEl.getBoundingClientRect = () => makeRect(620, 100, 100, 100);
+
+    act(() => {
+      stage.dispatchEvent(createDragEvent("dragover", 240, 140));
+      vi.advanceTimersByTime(220);
+    });
+
+    const stableKeys = Array.from(host.querySelectorAll<HTMLElement>(".quick-link")).map((el) =>
+      el.getAttribute("data-tile-key")
+    );
+    expect(stableKeys).toEqual([
+      "shortcut:docs",
+      "shortcut:notion",
+      "shortcut:mail",
+      "shortcut:github",
+      "shortcut:reddit"
+    ]);
+
+    // Dropping on the grid stage at that slot promotes Notion to index 1 (between Docs and Mail).
+    const origElementsFromPoint = document.elementsFromPoint;
+    document.elementsFromPoint = () => [stage];
+    try {
+      act(() => {
+        stage.dispatchEvent(createDragEvent("drop", 220, 140));
+      });
+    } finally {
+      document.elementsFromPoint = origElementsFromPoint;
+    }
+
+    expect(dispatchDropAction).toHaveBeenCalledWith({
+      type: "PROMOTE",
+      tileId: "notion",
+      fromFolderId: "work-folder",
+      toPageId: "page-1",
+      toIndex: 1
+    });
   });
 });

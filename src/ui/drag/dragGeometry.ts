@@ -64,11 +64,193 @@ export function getHorizontalGridPageEdgeDirection(
 }
 
 export function getDropPosition(clientX: number, rect: DOMRect): DropPosition {
+  if (rect.width <= 0) {
+    return "center";
+  }
+
   const relativeX = (clientX - rect.left) / rect.width;
 
   if (relativeX < 0.3) return "left";
   if (relativeX > 0.7) return "right";
   return "center";
+}
+
+export type GridSlotEntry = {
+  key: string;
+  index: number;
+  rect: DOMRect;
+};
+
+export type GridPointerDropTarget = {
+  key: string;
+  position: DropPosition;
+};
+
+/**
+ * Resolves a pointer coordinate against stationary (unshifted) grid slot rects so
+ * visually shifting tiles out of the way never causes hit-test oscillation or
+ * drops into gaps to fall back to the end of the page.
+ */
+export function resolveGridPointerDropTarget({
+  clientX,
+  clientY,
+  items,
+  slotRects,
+  currentTargetKey = null,
+  currentPosition = null,
+  sourceKey = null
+}: {
+  clientX: number;
+  clientY: number;
+  items: ReadonlyArray<{ key: string }>;
+  slotRects: Record<string, DOMRect>;
+  currentTargetKey?: string | null;
+  currentPosition?: DropPosition | null;
+  sourceKey?: string | null;
+}): GridPointerDropTarget | null {
+  const entries: GridSlotEntry[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const rect = slotRects[items[index].key];
+    if (rect && rect.width > 0 && rect.height > 0) {
+      entries.push({ key: items[index].key, index, rect });
+    }
+  }
+
+  if (entries.length === 0) {
+    return null;
+  }
+
+  const rows = groupGridEntriesIntoRows(entries);
+  const row = findGridRowForY(rows, clientY);
+  if (!row) {
+    return null;
+  }
+
+  const openSlotIndex = getOpenSlotIndex(entries, currentTargetKey, currentPosition, sourceKey);
+
+  for (const entry of row) {
+    if (clientX >= entry.rect.left && clientX <= entry.rect.right) {
+      if (sourceKey && entry.key === sourceKey) {
+        return null;
+      }
+
+      if (
+        entry.index === openSlotIndex &&
+        currentTargetKey &&
+        currentPosition &&
+        currentPosition !== "center"
+      ) {
+        return { key: currentTargetKey, position: currentPosition };
+      }
+
+      return { key: entry.key, position: getDropPosition(clientX, entry.rect) };
+    }
+  }
+
+  if (clientX < row[0].rect.left) {
+    return sourceKey && row[0].key === sourceKey ? null : { key: row[0].key, position: "left" };
+  }
+
+  for (let index = 0; index < row.length - 1; index += 1) {
+    const leftEntry = row[index];
+    const rightEntry = row[index + 1];
+    if (clientX > leftEntry.rect.right && clientX < rightEntry.rect.left) {
+      if (currentTargetKey === leftEntry.key && currentPosition === "right") {
+        return { key: leftEntry.key, position: "right" };
+      }
+      if (currentTargetKey === rightEntry.key && currentPosition === "left") {
+        return { key: rightEntry.key, position: "left" };
+      }
+
+      const midpoint = (leftEntry.rect.right + rightEntry.rect.left) / 2;
+      if (clientX < midpoint) {
+        return sourceKey && leftEntry.key === sourceKey ? null : { key: leftEntry.key, position: "right" };
+      }
+      return sourceKey && rightEntry.key === sourceKey ? null : { key: rightEntry.key, position: "left" };
+    }
+  }
+
+  const lastInRow = row[row.length - 1];
+  if (lastInRow.index < entries.length - 1) {
+    return sourceKey && lastInRow.key === sourceKey ? null : { key: lastInRow.key, position: "right" };
+  }
+
+  return null;
+}
+
+function groupGridEntriesIntoRows(entries: GridSlotEntry[]): GridSlotEntry[][] {
+  const rows: GridSlotEntry[][] = [];
+  for (const entry of entries) {
+    const currentRow = rows[rows.length - 1];
+    if (!currentRow) {
+      rows.push([entry]);
+      continue;
+    }
+
+    const rowAnchor = currentRow[0].rect;
+    const sameRowThreshold = Math.min(rowAnchor.height, entry.rect.height) * 0.5;
+    if (Math.abs(entry.rect.top - rowAnchor.top) <= sameRowThreshold) {
+      currentRow.push(entry);
+    } else {
+      rows.push([entry]);
+    }
+  }
+  return rows;
+}
+
+function findGridRowForY(rows: GridSlotEntry[][], clientY: number): GridSlotEntry[] | null {
+  const lastRow = rows[rows.length - 1];
+  const lastRowBottom = Math.max(...lastRow.map((entry) => entry.rect.bottom));
+  if (clientY > lastRowBottom) {
+    return null;
+  }
+
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index];
+    const rowTop = Math.min(...row.map((entry) => entry.rect.top));
+    const rowBottom = Math.max(...row.map((entry) => entry.rect.bottom));
+
+    if (clientY <= rowBottom) {
+      return row;
+    }
+
+    const nextRow = rows[index + 1];
+    if (nextRow) {
+      const nextRowTop = Math.min(...nextRow.map((entry) => entry.rect.top));
+      if (clientY < (rowBottom + nextRowTop) / 2) {
+        return row;
+      }
+    }
+  }
+
+  return lastRow;
+}
+
+function getOpenSlotIndex(
+  entries: GridSlotEntry[],
+  currentTargetKey: string | null,
+  currentPosition: DropPosition | null,
+  sourceKey: string | null
+): number {
+  if (!currentTargetKey || !currentPosition || currentPosition === "center") {
+    return -1;
+  }
+
+  const targetEntry = entries.find((entry) => entry.key === currentTargetKey);
+  if (!targetEntry) {
+    return -1;
+  }
+
+  if (!sourceKey) {
+    return currentPosition === "right" ? targetEntry.index + 1 : targetEntry.index;
+  }
+
+  const sourceEntry = entries.find((entry) => entry.key === sourceKey);
+  if (!sourceEntry) {
+    return -1;
+  }
+
+  return computeDropIndex(sourceEntry.index, targetEntry.index, currentPosition);
 }
 
 export function computeDropIndex(sourceIndex: number, targetIndex: number, position: Exclude<DropPosition, "center">) {

@@ -1,6 +1,7 @@
-import { useState, useRef, useEffect, useMemo, type RefObject } from "react";
-import type { DropAction } from "../../../domain/dropActions";
-import type { ResolvedFolder, ResolvedTopLevelTile } from "../../../domain/tabOperations";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, type RefObject } from "react";
+import { produce } from "immer";
+import { applyDropAction, type DropAction } from "../../../domain/dropActions";
+import { resolveTopLevelTiles, type ResolvedTopLevelTile } from "../../../domain/tabOperations";
 import type { TabState } from "../../../domain/tabState";
 import { createDropAction } from "../../drag/dropActionAdapter";
 import { hideNativeDragImage } from "../../drag/dragImage";
@@ -10,8 +11,8 @@ import {
   emptyShift,
   getDropPosition,
   getHorizontalGridPageEdgeDirection,
-  getShiftBetweenRects,
   getTileIdFromKey,
+  resolveGridPointerDropTarget,
   toDropZone,
   type PageEdgeDirection,
   type DropPosition,
@@ -31,9 +32,14 @@ type DragState = {
   initialRects: Record<string, DOMRect>;
 };
 
+type PendingMoveTarget =
+  | { kind: "slot"; key: string; position: Exclude<DropPosition, "center"> }
+  | { kind: "page-end" };
+
 const PAGE_EDGE_HOVER_MS = 300;
 const PAGE_EDGE_REPEAT_MS = 900;
-const ZONE_DEBOUNCE_MS = 200;
+const REORDER_HOVER_MS = 200;
+const FLIP_DURATION_MS = 240;
 
 export type GridDragSession = {
   dragState: DragState | null;
@@ -42,6 +48,9 @@ export type GridDragSession = {
   confirmedZone: DropPosition | null;
   dropPosition: DropPosition | null;
   isCombinePreview: boolean;
+  activeDraggedKey: string | null;
+  isInPreviewGrid: boolean;
+  renderedItems: ShortcutPageItem[];
   activePageEdge: PageEdgeDirection | null;
   pageEdgeStyle: { prev: React.CSSProperties; next: React.CSSProperties } | null;
   onTileDragStart: (e: React.DragEvent<HTMLElement>, tileKey: string, index: number) => void;
@@ -64,6 +73,7 @@ export function useGridDragSession({
   onSetActiveShortcutPage,
   pageCapacity,
   pageCount,
+  reducedMotion = false,
   tabState,
   visibleShortcutPageItems
 }: {
@@ -75,49 +85,139 @@ export function useGridDragSession({
   onSetActiveShortcutPage: (pageIndex: number | ((current: number) => number)) => void;
   pageCapacity: number;
   pageCount: number;
+  reducedMotion?: boolean;
   tabState: TabState;
   visibleShortcutPageItems: ShortcutPageItem[];
 }): GridDragSession {
   const [dragState, setDragState] = useState<DragState | null>(null);
+  const [previewState, setPreviewState] = useState<TabState | null>(null);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
   const [dropPosition, setDropPosition] = useState<DropPosition | null>(null);
   const [activePageEdge, setActivePageEdge] = useState<PageEdgeDirection | null>(null);
   const [pageEdgeStyle, setPageEdgeStyle] = useState<{ prev: React.CSSProperties; next: React.CSSProperties } | null>(null);
-  const [outgoingInitialRects, setOutgoingInitialRects] = useState<Record<string, DOMRect> | null>(null);
-  const [confirmedZone, setConfirmedZone] = useState<DropPosition | null>(null);
+  const [dragOverlay, setDragOverlay] = useState<DragOverlayState>(null);
 
+  const previewStateRef = useRef<TabState | null>(null);
+  const dropTargetKeyRef = useRef<string | null>(null);
+  const dropPositionRef = useRef<DropPosition | null>(null);
+  const pendingMoveRef = useRef<PendingMoveTarget | null>(null);
   const moveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeLayoutRectsRef = useRef<Record<string, DOMRect>>({});
+  const pendingFlipFirstRectsRef = useRef<Record<string, DOMRect> | null>(null);
+  const runningAnimationsRef = useRef<Animation[]>([]);
   const pageEdgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageEdgeDirectionRef = useRef<PageEdgeDirection | null>(null);
   const pageEdgeDelayRef = useRef(PAGE_EDGE_HOVER_MS);
   const dropHandledRef = useRef(false);
 
-  const [dragOverlay, setDragOverlay] = useState<DragOverlayState>(null);
+  const activeDraggedKey = dragState
+    ? dragState.sourceKey
+    : outgoingDragSource?.kind === "folder-child"
+      ? `shortcut:${outgoingDragSource.shortcutId}`
+      : null;
+  const activeDraggedId = activeDraggedKey ? getTileIdFromKey(activeDraggedKey) : null;
+
+  const renderedItems = useMemo(() => {
+    if (!previewState) {
+      return visibleShortcutPageItems;
+    }
+
+    const previewTiles = resolveTopLevelTiles(previewState);
+    return previewTiles.slice(activeShortcutPageIndex * pageCapacity, (activeShortcutPageIndex + 1) * pageCapacity);
+  }, [activeShortcutPageIndex, pageCapacity, previewState, visibleShortcutPageItems]);
 
   const draggableTiles = useMemo(
-    () => visibleShortcutPageItems.filter((item): item is ResolvedTopLevelTile => item.type === "shortcut" || item.type === "folder"),
-    [visibleShortcutPageItems]
+    () => renderedItems.filter((item): item is ResolvedTopLevelTile => item.type === "shortcut" || item.type === "folder"),
+    [renderedItems]
   );
   const draggableTileByKey = useMemo(
     () => new Map(draggableTiles.map((tile, index) => [tile.key, { index, tile }])),
     [draggableTiles]
   );
-  const visibleItemByKey = useMemo(
-    () => new Map(visibleShortcutPageItems.map((tile, index) => [tile.key, { index, tile }])),
-    [visibleShortcutPageItems]
-  );
-  const visibleKeyIndexByKey = useMemo(
-    () => new Map(visibleShortcutPageItems.map((tile, index) => [tile.key, index])),
-    [visibleShortcutPageItems]
-  );
 
   useNativeDragOverlayPointer(dragOverlay, setDragOverlay);
+
+  const cancelRunningAnimations = () => {
+    for (const animation of runningAnimationsRef.current) {
+      animation.cancel();
+    }
+    runningAnimationsRef.current = [];
+  };
+
+  useLayoutEffect(() => {
+    cancelRunningAnimations();
+    const lastRects = captureTileRects(gridRef.current);
+    activeLayoutRectsRef.current = lastRects;
+
+    const firstRects = pendingFlipFirstRectsRef.current;
+    pendingFlipFirstRectsRef.current = null;
+
+    if (!firstRects || reducedMotion || !gridRef.current) {
+      return;
+    }
+
+    const elements = gridRef.current.querySelectorAll<HTMLElement>(".quick-link");
+    const animations: Animation[] = [];
+    elements.forEach((element) => {
+      if (element.closest('[data-exiting="true"], [data-drag-source-layer="true"]')) {
+        return;
+      }
+
+      const key = element.getAttribute("data-tile-key");
+      if (!key || key === activeDraggedKey) {
+        return;
+      }
+
+      const firstRect = firstRects[key];
+      const lastRect = lastRects[key];
+      if (!firstRect || !lastRect || firstRect.width <= 0 || lastRect.width <= 0) {
+        return;
+      }
+
+      const dx = firstRect.left - lastRect.left;
+      const dy = firstRect.top - lastRect.top;
+      if (Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5) {
+        return;
+      }
+
+      if (typeof element.animate === "function") {
+        element.style.pointerEvents = "none";
+        const animation = element.animate(
+          [
+            { transform: `translate(${dx}px, ${dy}px)` },
+            { transform: "translate(0px, 0px)" }
+          ],
+          { duration: FLIP_DURATION_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" }
+        );
+        const restorePointerEvents = () => {
+          element.style.pointerEvents = "";
+        };
+        animation.onfinish = restorePointerEvents;
+        animation.oncancel = restorePointerEvents;
+        animations.push(animation);
+      }
+    });
+    runningAnimationsRef.current = animations;
+  }, [activeDraggedKey, activeShortcutPageIndex, previewState, reducedMotion, visibleShortcutPageItems]);
 
   const clearMoveTimer = () => {
     if (moveTimerRef.current) {
       clearTimeout(moveTimerRef.current);
       moveTimerRef.current = null;
     }
+    pendingMoveRef.current = null;
+  };
+
+  const setDropPreview = (key: string | null, position: DropPosition | null) => {
+    dropTargetKeyRef.current = key;
+    dropPositionRef.current = position;
+    setDropTargetKey(key);
+    setDropPosition(position);
+  };
+
+  const clearDropPreview = () => {
+    clearMoveTimer();
+    setDropPreview(null, null);
   };
 
   const clearPageEdgeTimer = () => {
@@ -132,24 +232,33 @@ export function useGridDragSession({
   };
 
   const clearDragSession = () => {
-    clearMoveTimer();
+    cancelRunningAnimations();
     clearPageEdgeTimer();
+    clearDropPreview();
     setDragState(null);
-    setDropTargetKey(null);
-    setDropPosition(null);
-    setConfirmedZone(null);
-    setOutgoingInitialRects(null);
+    previewStateRef.current = null;
+    setPreviewState(null);
+    pendingFlipFirstRectsRef.current = null;
+    activeLayoutRectsRef.current = {};
     setDragOverlay(null);
   };
 
   useEffect(() => {
-    if (outgoingDragSource) {
-      clearDragSession();
-      dropHandledRef.current = false;
-      requestAnimationFrame(() => {
-        setOutgoingInitialRects(captureTileRects(gridRef.current));
-      });
+    if (!outgoingDragSource) {
+      return;
     }
+
+    clearDragSession();
+    dropHandledRef.current = false;
+    activeLayoutRectsRef.current = captureTileRects(gridRef.current);
+
+    const rafId = requestAnimationFrame(() => {
+      if (!previewStateRef.current) {
+        activeLayoutRectsRef.current = captureTileRects(gridRef.current);
+      }
+    });
+
+    return () => cancelAnimationFrame(rafId);
   }, [outgoingDragSource]);
 
   useEffect(() => {
@@ -161,7 +270,11 @@ export function useGridDragSession({
       key: `shortcut:${shortcut.id}`,
       shortcut
     };
-    setDragOverlay({ tile, x: Number.NaN, y: Number.NaN });
+    setDragOverlay({
+      tile,
+      x: outgoingDragSource.initialPosition?.x ?? Number.NaN,
+      y: outgoingDragSource.initialPosition?.y ?? Number.NaN
+    });
   }, [outgoingDragSource, tabState]);
 
   useEffect(() => {
@@ -196,15 +309,226 @@ export function useGridDragSession({
     };
   }, [dragState, outgoingDragSource, onClearOutgoingDrag]);
 
-  const handleZoneChange = (newZone: DropPosition) => {
-    clearMoveTimer();
-    if (newZone !== confirmedZone) {
-      moveTimerRef.current = setTimeout(() => {
-        setConfirmedZone(newZone);
-        setDropPosition(newZone);
-        moveTimerRef.current = null;
-      }, ZONE_DEBOUNCE_MS);
+  const computeNextPreviewState = (
+    baseState: TabState,
+    target: PendingMoveTarget
+  ): TabState | null => {
+    if (!activeDraggedId) {
+      return null;
     }
+
+    if (target.kind === "page-end") {
+      const endPos = getVisualPageEndPosition(baseState, activeShortcutPageIndex, pageCapacity);
+      if (outgoingDragSource?.kind === "folder-child" && !previewStateRef.current) {
+        return produce(baseState, (draft) => {
+          applyDropAction(draft, {
+            type: "PROMOTE",
+            tileId: outgoingDragSource.shortcutId,
+            fromFolderId: outgoingDragSource.folderId,
+            toPageId: endPos.pageId,
+            toIndex: endPos.index
+          });
+        });
+      }
+
+      const sourcePos = getTilePagePosition(baseState, activeDraggedId);
+      if (!sourcePos) {
+        return null;
+      }
+
+      if (sourcePos.pageId === endPos.pageId) {
+        const toIndex = sourcePos.index < endPos.index ? Math.max(0, endPos.index - 1) : endPos.index;
+        if (toIndex === sourcePos.index) {
+          return null;
+        }
+
+        return produce(baseState, (draft) => {
+          applyDropAction(draft, {
+            type: "REORDER",
+            tileId: activeDraggedId,
+            targetPageId: endPos.pageId,
+            toIndex
+          });
+        });
+      }
+
+      return produce(baseState, (draft) => {
+        applyDropAction(draft, {
+          type: "CROSS_PAGE",
+          tileId: activeDraggedId,
+          fromPageId: sourcePos.pageId,
+          toPageId: endPos.pageId,
+          toIndex: endPos.index
+        });
+      });
+    }
+
+    const targetTileId = getTileIdFromKey(target.key);
+    const targetPos = getTilePagePosition(baseState, targetTileId);
+    if (!targetPos) {
+      return null;
+    }
+
+    if (outgoingDragSource?.kind === "folder-child" && !previewStateRef.current) {
+      const toIndex = target.position === "right" ? targetPos.index + 1 : targetPos.index;
+      return produce(baseState, (draft) => {
+        applyDropAction(draft, {
+          type: "PROMOTE",
+          tileId: outgoingDragSource.shortcutId,
+          fromFolderId: outgoingDragSource.folderId,
+          toPageId: targetPos.pageId,
+          toIndex
+        });
+      });
+    }
+
+    const sourcePos = getTilePagePosition(baseState, activeDraggedId);
+    if (!sourcePos) {
+      return null;
+    }
+
+    if (sourcePos.pageId === targetPos.pageId) {
+      const toIndex = computeDropIndex(sourcePos.index, targetPos.index, target.position);
+      if (toIndex === sourcePos.index) {
+        return null;
+      }
+
+      return produce(baseState, (draft) => {
+        applyDropAction(draft, {
+          type: "REORDER",
+          tileId: activeDraggedId,
+          targetPageId: targetPos.pageId,
+          toIndex
+        });
+      });
+    }
+
+    const toIndex = target.position === "right" ? targetPos.index + 1 : targetPos.index;
+    return produce(baseState, (draft) => {
+      applyDropAction(draft, {
+        type: "CROSS_PAGE",
+        tileId: activeDraggedId,
+        fromPageId: sourcePos.pageId,
+        toPageId: targetPos.pageId,
+        toIndex
+      });
+    });
+  };
+
+  const applyPreviewMove = (target: PendingMoveTarget) => {
+    const baseState = previewStateRef.current ?? tabState;
+    const nextState = computeNextPreviewState(baseState, target);
+    if (!nextState) {
+      return;
+    }
+
+    pendingFlipFirstRectsRef.current = captureTileRects(gridRef.current);
+    previewStateRef.current = nextState;
+    setPreviewState(nextState);
+    setDropPreview(null, null);
+  };
+
+  const schedulePreviewMove = (target: PendingMoveTarget) => {
+    const currentPending = pendingMoveRef.current;
+    if (
+      currentPending &&
+      currentPending.kind === target.kind &&
+      (target.kind === "page-end" ||
+        (currentPending.kind === "slot" &&
+          currentPending.key === target.key &&
+          currentPending.position === target.position))
+    ) {
+      return;
+    }
+
+    clearMoveTimer();
+    const baseState = previewStateRef.current ?? tabState;
+    if (!computeNextPreviewState(baseState, target)) {
+      return;
+    }
+
+    pendingMoveRef.current = target;
+    moveTimerRef.current = setTimeout(() => {
+      moveTimerRef.current = null;
+      const moveTarget = pendingMoveRef.current;
+      pendingMoveRef.current = null;
+      if (moveTarget) {
+        applyPreviewMove(moveTarget);
+      }
+    }, REORDER_HOVER_MS);
+  };
+
+  const getCurrentLayoutRects = (): Record<string, DOMRect> => {
+    if (hasValidRects(activeLayoutRectsRef.current)) {
+      return activeLayoutRectsRef.current;
+    }
+
+    const captured = captureTileRects(gridRef.current);
+    if (hasValidRects(captured)) {
+      activeLayoutRectsRef.current = captured;
+    }
+    return captured;
+  };
+
+  const handleResolvedPointerTarget = (resolved: { key: string; position: DropPosition } | null) => {
+    if (!resolved) {
+      setDropPreview(null, null);
+      if (previewStateRef.current) {
+        schedulePreviewMove({ kind: "page-end" });
+      } else {
+        clearMoveTimer();
+      }
+      return;
+    }
+
+    if (resolved.key === activeDraggedKey) {
+      clearDropPreview();
+      return;
+    }
+
+    if (resolved.position === "center") {
+      clearMoveTimer();
+      setDropPreview(resolved.key, "center");
+      return;
+    }
+
+    const slotTarget: PendingMoveTarget = { kind: "slot", key: resolved.key, position: resolved.position };
+    const baseState = previewStateRef.current ?? tabState;
+    if (!computeNextPreviewState(baseState, slotTarget)) {
+      clearDropPreview();
+      return;
+    }
+
+    setDropPreview(resolved.key, resolved.position);
+    schedulePreviewMove(slotTarget);
+  };
+
+  const updateDropTargetAtPoint = (
+    clientX: number,
+    clientY: number,
+    fallbackTarget?: { key: string; rect: DOMRect }
+  ) => {
+    if (!dragState && !outgoingDragSource) return;
+
+    const rects = getCurrentLayoutRects();
+    if (hasValidRects(rects)) {
+      const resolved = resolveGridPointerDropTarget({
+        clientX,
+        clientY,
+        items: draggableTiles,
+        slotRects: rects
+      });
+      handleResolvedPointerTarget(resolved);
+      return;
+    }
+
+    if (fallbackTarget) {
+      const position = getDropPosition(clientX, fallbackTarget.rect);
+      handleResolvedPointerTarget({ key: fallbackTarget.key, position });
+      return;
+    }
+
+    handleResolvedPointerTarget(null);
   };
 
   const handleDragStart = (e: React.DragEvent<HTMLElement>, tileKey: string, index: number) => {
@@ -212,6 +536,7 @@ export function useGridDragSession({
     if (!tile) return;
     dropHandledRef.current = false;
     const initialRects = captureTileRects(gridRef.current);
+    activeLayoutRectsRef.current = initialRects;
     const sourceId = getTileIdFromKey(tileKey);
     const sourcePagePosition = getTilePagePosition(tabState, sourceId) ?? {
       pageId: tabState.pages[activeShortcutPageIndex]?.id ?? "page-1",
@@ -225,27 +550,16 @@ export function useGridDragSession({
       sourceKey: tileKey,
       initialRects
     });
-    setDropTargetKey(null);
-    setDropPosition(null);
+    previewStateRef.current = null;
+    setPreviewState(null);
+    clearDropPreview();
     setDragOverlay({ tile, x: e.clientX, y: e.clientY });
     e.dataTransfer.effectAllowed = "move";
     hideNativeDragImage(e.dataTransfer);
     e.dataTransfer.setData("text/plain", tileKey);
   };
 
-  const updateDropTarget = (e: React.DragEvent<HTMLElement>, tileKey: string, rect: DOMRect) => {
-    e.preventDefault();
-    if (!dragState && !outgoingDragSource) return;
-    const position = getDropPosition(e.clientX, rect);
-    setDropTargetKey(tileKey);
-    setDropPosition(position);
-    handleZoneChange(position);
-  };
-
-  const handleDragOver = (e: React.DragEvent<HTMLElement>, tileKey: string) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    updateDropTarget(e, tileKey, rect);
-  };
+  const getGridEdgeWidth = () => Math.min(window.innerWidth * 0.1, 130);
 
   const handlePageEdgePointer = (clientX: number, clientY: number) => {
     if (pageCount <= 1 || (!dragState && !outgoingDragSource)) {
@@ -276,48 +590,10 @@ export function useGridDragSession({
       });
       pageEdgeTimerRef.current = null;
       pageEdgeDelayRef.current = PAGE_EDGE_REPEAT_MS;
-      setDropTargetKey(null);
-      setDropPosition(null);
-      setConfirmedZone(null);
+      clearDropPreview();
+      activeLayoutRectsRef.current = {};
       requestAnimationFrame(() => {
-        setOutgoingInitialRects(captureTileRects(gridRef.current));
-      });
-    }, pageEdgeDelayRef.current);
-  };
-
-  const handlePageEdgePointerFromGrid = (clientX: number, clientY: number) => {
-    if (pageCount <= 1 || (!dragState && !outgoingDragSource)) {
-      clearPageEdgeTimer();
-      return;
-    }
-    const direction = getGridPageEdgeDirection(clientX, clientY);
-    if (!direction) {
-      clearPageEdgeTimer();
-      return;
-    }
-    setActivePageEdge(direction);
-    if (pageEdgeDirectionRef.current === direction && pageEdgeTimerRef.current) {
-      return;
-    }
-    if (pageEdgeDirectionRef.current !== direction) {
-      clearPageEdgeTimer();
-      setActivePageEdge(direction);
-      pageEdgeDirectionRef.current = direction;
-    }
-    pageEdgeTimerRef.current = setTimeout(() => {
-      onSetActiveShortcutPage((current) => {
-        if (direction === "next") {
-          return (current + 1) % pageCount;
-        }
-        return (current - 1 + pageCount) % pageCount;
-      });
-      pageEdgeTimerRef.current = null;
-      pageEdgeDelayRef.current = PAGE_EDGE_REPEAT_MS;
-      setDropTargetKey(null);
-      setDropPosition(null);
-      setConfirmedZone(null);
-      requestAnimationFrame(() => {
-        setOutgoingInitialRects(captureTileRects(gridRef.current));
+        activeLayoutRectsRef.current = captureTileRects(gridRef.current);
       });
     }, pageEdgeDelayRef.current);
   };
@@ -355,16 +631,6 @@ export function useGridDragSession({
     return isPointInsideGrid(event.clientX, event.clientY);
   };
 
-  const getGridEdgeWidth = () => Math.min(window.innerWidth * 0.1, 130);
-
-  const getGridPageEdgeDirection = (clientX: number, clientY: number | undefined): PageEdgeDirection | null => {
-    if (clientY === undefined) {
-      return null;
-    }
-    const rect = gridRef.current?.getBoundingClientRect();
-    return getHorizontalGridPageEdgeDirection(clientX, clientY, rect, pageCount, getGridEdgeWidth());
-  };
-
   const isPointVerticallyInsideGrid = (_clientX: number, clientY: number) => {
     const rect = gridRef.current?.getBoundingClientRect();
     return Boolean(rect && clientY >= rect.top && clientY <= rect.bottom);
@@ -381,13 +647,6 @@ export function useGridDragSession({
       prev: { top: rect.top, left: Math.max(0, rect.left - edgeWidth), width: edgeWidth, height: rect.height },
       next: { top: rect.top, left: rect.right, width: edgeWidth, height: rect.height }
     });
-  };
-
-  const clearDropPreview = () => {
-    clearMoveTimer();
-    setDropTargetKey(null);
-    setDropPosition(null);
-    setConfirmedZone(null);
   };
 
   useEffect(() => {
@@ -410,7 +669,7 @@ export function useGridDragSession({
       if (!insideGrid) {
         clearDropPreview();
       }
-      handlePageEdgePointerFromGrid(event.clientX, event.clientY);
+      handlePageEdgePointer(event.clientX, event.clientY);
     };
     const handleWindowDrop = (event: DragEvent) => {
       if (!isDropInsideGridElement(event)) {
@@ -429,288 +688,141 @@ export function useGridDragSession({
     };
   }, [dragState, outgoingDragSource, pageCount, activeShortcutPageIndex]);
 
-  const handleDragLeave = () => {
-    clearMoveTimer();
-    setConfirmedZone(null);
-  };
-
-  const handleDrop = (e: React.DragEvent<HTMLElement>, targetKey: string, targetIndex: number) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (dropHandledRef.current) return;
-    dropHandledRef.current = true;
-
-    if (!dragState && outgoingDragSource) {
-      const effectiveZone = confirmedZone ?? dropPosition;
-      if (effectiveZone) {
-        const targetTile = draggableTileByKey.get(targetKey)?.tile;
-        const targetId = getTileIdFromKey(targetKey);
-        const targetPosition = targetTile
-          ? getTilePagePosition(tabState, targetId) ?? getVisualPageEndPosition(tabState, activeShortcutPageIndex, pageCapacity)
-          : getVisualPageEndPosition(tabState, activeShortcutPageIndex, pageCapacity);
-        const resolvedIndex = targetTile
-          ? effectiveZone === "right" ? targetPosition.index + 1 : targetPosition.index
-          : targetPosition.index;
-        const action = createDropAction(outgoingDragSource, {
-          ...(targetTile
-            ? {
-                kind: "top-level-tile" as const,
-                tileKind: targetTile.type,
-                tileId: targetId,
-                zone: toDropZone(effectiveZone)
-              }
-            : { kind: "page-surface" as const }),
-          pageId: targetPosition.pageId,
-          index: resolvedIndex
-        });
-        if (action.type !== "CANCEL") {
-          dispatchDropAction(action);
-        }
-      }
-      onClearOutgoingDrag();
-      clearDragSession();
-      return;
-    }
-
-    if (!dragState || dragState.sourceKey === targetKey) {
-      clearDragSession();
-      return;
-    }
-
-    const position = confirmedZone ?? dropPosition;
-    if (!position) {
-      clearDragSession();
-      return;
-    }
-
-    const sourceId = getTileIdFromKey(dragState.sourceKey);
-    const sourceTileRecord = tabState.tiles[sourceId];
-    const sourceTileKind = sourceTileRecord?.kind;
-    const targetTile = draggableTileByKey.get(targetKey)?.tile;
-
-    if ((sourceTileKind !== "shortcut" && sourceTileKind !== "folder") || !targetTile) {
-      clearDragSession();
-      return;
-    }
-
-    const targetId = getTileIdFromKey(targetKey);
-    const targetPosition = getTilePagePosition(tabState, targetId) ?? {
-      pageId: tabState.pages[activeShortcutPageIndex]?.id ?? "page-1",
-      index: targetIndex
-    };
-    const sourceIndex = dragState.sourcePageTileIndex;
-    const toIndex =
-      position === "center"
-        ? targetPosition.index
-        : dragState.sourcePageId === targetPosition.pageId
-          ? computeDropIndex(sourceIndex, targetPosition.index, position)
-          : position === "right"
-            ? targetPosition.index + 1
-            : targetPosition.index;
-    const action = createDropAction(
-      {
-        kind: "top-level",
-        tileKind: sourceTileKind,
-        tileId: sourceId,
-        pageId: dragState.sourcePageId,
-        index: sourceIndex
-      },
-      {
-        kind: "top-level-tile",
-        tileKind: targetTile.type,
-        tileId: targetId,
-        pageId: targetPosition.pageId,
-        index: toIndex,
-        zone: toDropZone(position)
-      }
-    );
-
-    dispatchDropAction(action);
-    clearDragSession();
-  };
-
-  const handleDragEnd = () => {
-    dropHandledRef.current = false;
-    clearDragSession();
-  };
-
-  const effectiveZone = confirmedZone ?? dropPosition;
-  const overTile = dropTargetKey ? draggableTileByKey.get(dropTargetKey)?.tile : null;
-  const sourceIsShortcut =
-    dragState
-      ? tabState.tiles[getTileIdFromKey(dragState.sourceKey)]?.kind === "shortcut"
-      : outgoingDragSource?.kind === "folder-child";
-  const isCombinePreview =
-    sourceIsShortcut &&
-    dropTargetKey !== null &&
-    effectiveZone === "center" &&
-    (dragState ? dragState.sourceKey !== dropTargetKey : true) &&
-    overTile?.type === "shortcut";
-
-  const getTileShift = (tileKey: string): Shift => {
-    if (outgoingDragSource && tileKey === "create:shortcut") {
-      return emptyShift;
-    }
-    if (!dropTargetKey || !dropPosition || dropPosition === "center") {
-      return emptyShift;
-    }
-    if (dragState && dragState.sourcePageIndex !== activeShortcutPageIndex) {
-      return emptyShift;
-    }
-
-    const activeZone = effectiveZone;
-    const targetIndex = outgoingDragSource
-      ? visibleItemByKey.get(dropTargetKey)?.index ?? -1
-      : draggableTileByKey.get(dropTargetKey)?.index ?? -1;
-    if (targetIndex === -1) {
-      return emptyShift;
-    }
-
-    const tileIndex = outgoingDragSource
-      ? visibleItemByKey.get(tileKey)?.index ?? -1
-      : draggableTileByKey.get(tileKey)?.index ?? -1;
-    if (tileIndex === -1) return emptyShift;
-
-    let shift = 0;
-    const sourceIndex = dragState ? draggableTileByKey.get(dragState.sourceKey)?.index ?? -1 : -1;
-    if (dragState) {
-      if (sourceIndex === -1 || sourceIndex === targetIndex) {
-        return emptyShift;
-      }
-      if (sourceIndex < targetIndex) {
-        if (activeZone === "right") {
-          if (tileIndex > sourceIndex && tileIndex <= targetIndex) shift = -1;
-        } else if (activeZone === "left") {
-          if (tileIndex > sourceIndex && tileIndex < targetIndex) shift = -1;
-        }
-      } else if (sourceIndex > targetIndex) {
-        if (activeZone === "left") {
-          if (tileIndex >= targetIndex && tileIndex < sourceIndex) shift = 1;
-        } else if (activeZone === "right") {
-          if (tileIndex > targetIndex && tileIndex < sourceIndex) shift = 1;
-        }
-      }
-    } else if (outgoingDragSource) {
-      const insertIndex = activeZone === "right" ? targetIndex + 1 : targetIndex;
-      if (tileIndex >= insertIndex) shift = 1;
-    }
-
-    if (shift === 0) return emptyShift;
-
-    const targetTileIndex = tileIndex + shift;
-    const shiftItems = outgoingDragSource ? visibleShortcutPageItems : draggableTiles;
-    const targetTile = shiftItems[targetTileIndex];
-    const initialRects = dragState?.initialRects ?? outgoingInitialRects;
-
-    if (targetTile && initialRects?.[tileKey] && initialRects[targetTile.key]) {
-      const sourceRect = initialRects[tileKey];
-      const targetRect = initialRects[targetTile.key];
-      return getShiftBetweenRects(sourceRect, targetRect);
-    }
-
-    if (outgoingDragSource && targetTileIndex === shiftItems.length && initialRects?.[tileKey]) {
-      return getOverflowShift(initialRects[tileKey]);
-    }
-
-    return emptyShift;
-  };
-
-  const getOverflowShift = (sourceRect: DOMRect) => {
-    const gridRect = gridRef.current?.getBoundingClientRect();
-    if (!gridRect) {
-      return emptyShift;
-    }
-    return {
-      x: gridRect.right - sourceRect.left + sourceRect.width,
-      y: 0
-    };
-  };
-
-  const onTileDragStart = (e: React.DragEvent<HTMLElement>, tileKey: string, index: number) => {
-    handleDragStart(e as React.DragEvent<HTMLElement>, tileKey, index);
-  };
-
-  const onTileDragOver = (e: React.DragEvent<HTMLElement>, tileKey: string) => {
-    handleDragOver(e as React.DragEvent<HTMLElement>, tileKey);
-  };
-
-  const onTileDragLeave = (e: React.DragEvent<HTMLElement>) => {
-    handleDragLeave();
-  };
-
-  const onTileDrop = (e: React.DragEvent<HTMLElement>, tileKey: string, index: number) => {
-    handleDrop(e as React.DragEvent<HTMLElement>, tileKey, index);
-  };
-
-  const onTileDragEnd = (e: React.DragEvent<HTMLElement>) => {
-    handleDragEnd();
-  };
-
-  const onGridDragEnter = (e: React.DragEvent<HTMLElement>) => {
-    if (outgoingDragSource) {
-      e.preventDefault();
-    }
-  };
-
-  const onGridDragOver = (e: React.DragEvent<HTMLElement>) => {
-    e.preventDefault();
-    handlePageEdgePointer(e.clientX, e.clientY);
-    if (outgoingDragSource && typeof document.elementsFromPoint === "function") {
-      const elements = document.elementsFromPoint(e.clientX, e.clientY);
-      const tileEl = elements.find(
-        (el) =>
-          el.classList.contains("quick-link") &&
-          !el.classList.contains("dragging-origin") &&
-          !el.closest('[data-drag-source-layer="true"]')
-      );
-      if (tileEl) {
-        const tileKey = tileEl.getAttribute("data-tile-key");
-        if (tileKey) {
-          updateDropTarget(e, tileKey, tileEl.getBoundingClientRect());
-          return;
-        }
-      }
-      clearDropPreview();
-    }
-  };
-
-  const onGridDrop = (e: React.DragEvent<HTMLElement>) => {
-    e.preventDefault();
-    if (!isDropInsideGridElement(e)) {
-      cancelDragOutsideGrid();
-      return;
-    }
-    if (dropHandledRef.current) return;
-    if (outgoingDragSource && dropTargetKey) {
-      dropHandledRef.current = true;
-      const targetIndex = visibleKeyIndexByKey.get(dropTargetKey) ?? 0;
-      const targetTile = draggableTileByKey.get(dropTargetKey)?.tile;
-      const targetId = getTileIdFromKey(dropTargetKey);
-      const effectiveZone2 = confirmedZone ?? dropPosition;
-      const targetPosition = targetTile
-        ? getTilePagePosition(tabState, targetId) ?? getVisualPageEndPosition(tabState, activeShortcutPageIndex, pageCapacity)
-        : getVisualPageEndPosition(tabState, activeShortcutPageIndex, pageCapacity);
-      const zone = effectiveZone2 === "center" ? "center" : effectiveZone2 === "right" ? "trailing" : "leading";
-      const resolvedIndex = targetTile
-        ? effectiveZone2 === "right" ? targetPosition.index + 1 : targetPosition.index
-        : targetPosition.index;
-      const action = createDropAction(outgoingDragSource, {
-        ...(targetTile
-          ? {
-              kind: "top-level-tile" as const,
-              tileKind: targetTile.type,
-              tileId: targetId,
-              zone
-            }
-          : { kind: "page-surface" as const }),
-        pageId: targetPosition.pageId,
-        index: resolvedIndex
+  const resolveDropAtEvent = (
+    e: React.DragEvent<HTMLElement>,
+    fallbackTile?: { key: string }
+  ): { key: string; position: DropPosition } | null => {
+    const rects = getCurrentLayoutRects();
+    if (hasValidRects(rects) && (e.clientX !== 0 || e.clientY !== 0)) {
+      return resolveGridPointerDropTarget({
+        clientX: e.clientX,
+        clientY: e.clientY,
+        items: draggableTiles,
+        slotRects: rects
       });
-      if (action.type !== "CANCEL") {
-        dispatchDropAction(action);
-      }
-      onClearOutgoingDrag();
+    }
+
+    if (dropTargetKeyRef.current && dropPositionRef.current) {
+      return { key: dropTargetKeyRef.current, position: dropPositionRef.current };
+    }
+
+    if (fallbackTile) {
+      return {
+        key: fallbackTile.key,
+        position: getDropPosition(e.clientX, e.currentTarget.getBoundingClientRect())
+      };
+    }
+
+    return null;
+  };
+
+  const commitDrop = (resolvedTarget: { key: string; position: DropPosition } | null) => {
+    if (!dragState && !outgoingDragSource) {
       clearDragSession();
+      return;
+    }
+
+    if (resolvedTarget && resolvedTarget.position === "center" && resolvedTarget.key !== activeDraggedKey) {
+      const targetId = getTileIdFromKey(resolvedTarget.key);
+      const targetTile = tabState.tiles[targetId];
+      const targetPos = getTilePagePosition(tabState, targetId);
+      if (targetTile && targetPos) {
+        if (outgoingDragSource) {
+          const action = createDropAction(outgoingDragSource, {
+            kind: "top-level-tile",
+            tileKind: targetTile.kind,
+            tileId: targetId,
+            pageId: targetPos.pageId,
+            index: targetPos.index,
+            zone: "center"
+          });
+          if (action.type !== "CANCEL") {
+            dispatchDropAction(action);
+          }
+          onClearOutgoingDrag();
+        } else if (dragState) {
+          const sourceId = getTileIdFromKey(dragState.sourceKey);
+          const sourceTileKind = tabState.tiles[sourceId]?.kind;
+          if (sourceTileKind === "shortcut" || sourceTileKind === "folder") {
+            const action = createDropAction(
+              {
+                kind: "top-level",
+                tileKind: sourceTileKind,
+                tileId: sourceId,
+                pageId: dragState.sourcePageId,
+                index: dragState.sourcePageTileIndex
+              },
+              {
+                kind: "top-level-tile",
+                tileKind: targetTile.kind,
+                tileId: targetId,
+                pageId: targetPos.pageId,
+                index: targetPos.index,
+                zone: "center"
+              }
+            );
+            if (action.type !== "CANCEL") {
+              dispatchDropAction(action);
+            }
+          }
+        }
+      } else if (outgoingDragSource) {
+        onClearOutgoingDrag();
+      }
+      clearDragSession();
+      return;
+    }
+
+    let finalState = previewStateRef.current;
+    if (resolvedTarget && resolvedTarget.key !== activeDraggedKey && resolvedTarget.position !== "center") {
+      const next = computeNextPreviewState(finalState ?? tabState, {
+        kind: "slot",
+        key: resolvedTarget.key,
+        position: resolvedTarget.position
+      });
+      if (next) {
+        finalState = next;
+      }
+    } else if (!resolvedTarget && finalState) {
+      const next = computeNextPreviewState(finalState, { kind: "page-end" });
+      if (next) {
+        finalState = next;
+      }
+    }
+
+    if (finalState && activeDraggedId) {
+      const finalPos = getTilePagePosition(finalState, activeDraggedId);
+      if (finalPos) {
+        if (outgoingDragSource?.kind === "folder-child") {
+          dispatchDropAction({
+            type: "PROMOTE",
+            tileId: outgoingDragSource.shortcutId,
+            fromFolderId: outgoingDragSource.folderId,
+            toPageId: finalPos.pageId,
+            toIndex: finalPos.index
+          });
+        } else if (dragState) {
+          const sourceId = getTileIdFromKey(dragState.sourceKey);
+          if (finalPos.pageId === dragState.sourcePageId) {
+            if (finalPos.index !== dragState.sourcePageTileIndex) {
+              dispatchDropAction({
+                type: "REORDER",
+                tileId: sourceId,
+                targetPageId: finalPos.pageId,
+                toIndex: finalPos.index
+              });
+            }
+          } else {
+            dispatchDropAction({
+              type: "CROSS_PAGE",
+              tileId: sourceId,
+              fromPageId: dragState.sourcePageId,
+              toPageId: finalPos.pageId,
+              toIndex: finalPos.index
+            });
+          }
+        }
+      }
     } else if (outgoingDragSource) {
       const targetPosition = getVisualPageEndPosition(tabState, activeShortcutPageIndex, pageCapacity);
       const action = createDropAction(outgoingDragSource, {
@@ -721,9 +833,7 @@ export function useGridDragSession({
       if (action.type !== "CANCEL") {
         dispatchDropAction(action);
       }
-      onClearOutgoingDrag();
-      clearDragSession();
-    } else if (dragState && !dropTargetKey) {
+    } else if (dragState && !resolvedTarget) {
       const sourceId = getTileIdFromKey(dragState.sourceKey);
       const sourceTile = tabState.tiles[sourceId];
       const targetPosition = getVisualPageEndPosition(tabState, activeShortcutPageIndex, pageCapacity);
@@ -750,23 +860,104 @@ export function useGridDragSession({
           dispatchDropAction(action);
         }
       }
-      clearDragSession();
-    } else if (dropTargetKey && dragState) {
-      const targetTile = draggableTileByKey.get(dropTargetKey)?.tile;
-      if (targetTile) {
-        const targetIndex = visibleKeyIndexByKey.get(dropTargetKey) ?? -1;
-        handleDrop(e as unknown as React.DragEvent<HTMLElement>, dropTargetKey, targetIndex >= 0 ? targetIndex : 0);
-      }
     }
+
+    if (outgoingDragSource) {
+      onClearOutgoingDrag();
+    }
+    clearDragSession();
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLElement>, targetKey: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (dropHandledRef.current) return;
+    dropHandledRef.current = true;
+
+    const resolvedTarget = resolveDropAtEvent(e, { key: targetKey });
+    commitDrop(resolvedTarget);
+  };
+
+  const handleDragEnd = () => {
+    dropHandledRef.current = false;
+    clearDragSession();
+  };
+
+  const sourceIsShortcut =
+    dragState
+      ? tabState.tiles[getTileIdFromKey(dragState.sourceKey)]?.kind === "shortcut"
+      : outgoingDragSource?.kind === "folder-child";
+  const overTile = dropTargetKey ? draggableTileByKey.get(dropTargetKey)?.tile : null;
+  const isCombinePreview =
+    sourceIsShortcut &&
+    dropTargetKey !== null &&
+    dropPosition === "center" &&
+    dropTargetKey !== activeDraggedKey &&
+    overTile?.type === "shortcut";
+
+  const onTileDragStart = (e: React.DragEvent<HTMLElement>, tileKey: string, index: number) => {
+    handleDragStart(e, tileKey, index);
+  };
+
+  const onTileDragOver = (e: React.DragEvent<HTMLElement>, tileKey: string) => {
+    e.preventDefault();
+    if (!dragState && !outgoingDragSource) return;
+    handlePageEdgePointer(e.clientX, e.clientY);
+    updateDropTargetAtPoint(e.clientX, e.clientY, {
+      key: tileKey,
+      rect: e.currentTarget.getBoundingClientRect()
+    });
+  };
+
+  const onTileDragLeave = () => {};
+
+  const onTileDrop = (e: React.DragEvent<HTMLElement>, tileKey: string) => {
+    handleDrop(e, tileKey);
+  };
+
+  const onTileDragEnd = () => {
+    handleDragEnd();
+  };
+
+  const onGridDragEnter = (e: React.DragEvent<HTMLElement>) => {
+    if (outgoingDragSource) {
+      e.preventDefault();
+    }
+  };
+
+  const onGridDragOver = (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    if (!dragState && !outgoingDragSource) return;
+    if (e.target instanceof HTMLElement && e.target.closest(".quick-link")) {
+      return;
+    }
+    handlePageEdgePointer(e.clientX, e.clientY);
+    updateDropTargetAtPoint(e.clientX, e.clientY);
+  };
+
+  const onGridDrop = (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    if (!isDropInsideGridElement(e)) {
+      cancelDragOutsideGrid();
+      return;
+    }
+    if (dropHandledRef.current) return;
+    dropHandledRef.current = true;
+
+    const resolvedTarget = resolveDropAtEvent(e);
+    commitDrop(resolvedTarget);
   };
 
   return {
     dragState,
     dragOverlay,
     dropTargetKey,
-    confirmedZone,
+    confirmedZone: dropPosition,
     dropPosition,
     isCombinePreview,
+    activeDraggedKey,
+    isInPreviewGrid: previewState !== null,
+    renderedItems,
     activePageEdge,
     pageEdgeStyle,
     onTileDragStart,
@@ -777,6 +968,10 @@ export function useGridDragSession({
     onGridDragEnter,
     onGridDragOver,
     onGridDrop,
-    getTileShift
+    getTileShift: () => emptyShift
   };
+}
+
+function hasValidRects(rects: Record<string, DOMRect>) {
+  return Object.values(rects).some((rect) => rect.width > 0 && rect.height > 0);
 }

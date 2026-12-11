@@ -176,6 +176,288 @@ test("folder name can be edited by double-clicking its opened title", async ({ p
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
 });
 
+test("dragging a shortcut from a folder places it between parent shortcuts without oscillating", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "snapTabState",
+      JSON.stringify({
+        state: {
+          schemaVersion: 2,
+          pages: [{ id: "page-1", tileIds: ["docs", "mail", "github", "work-folder"] }]
+        },
+        version: 2
+      })
+    );
+  });
+  await page.goto("/newtab.html");
+
+  const docsTile = page.locator('[data-tile-key="shortcut:docs"]');
+  const mailTile = page.locator('[data-tile-key="shortcut:mail"]');
+  const folderTile = page.locator('[data-tile-key="folder:work-folder"]');
+  await expect(docsTile).toBeVisible();
+  await expect(mailTile).toBeVisible();
+  await expect(folderTile).toBeVisible();
+
+  const docsBox = (await docsTile.boundingBox())!;
+  const mailBox = (await mailTile.boundingBox())!;
+  // Target the gap / leading edge between Docs and Mail
+  const targetX = (docsBox.x + docsBox.width + mailBox.x) / 2;
+  const targetY = mailBox.y + mailBox.height / 2;
+
+  await folderTile.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+
+  const notionTile = page.locator('.folder-item[data-tile-key="work-notion"]');
+  await expect(notionTile).toBeVisible();
+  await page.waitForTimeout(320);
+  const notionBox = (await notionTile.boundingBox())!;
+
+  await page.mouse.move(notionBox.x + notionBox.width / 2, notionBox.y + notionBox.height / 2);
+  await page.mouse.down();
+  // Move out onto the backdrop first so FolderPanel hands off to ShortcutGrid
+  await page.mouse.move(20, 20, { steps: 12 });
+  await page.waitForTimeout(50);
+  await page.mouse.move(22, 22);
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  // Move to Mail's leading edge (between Docs and Mail), wait for the 200ms live-slot
+  // reorder + 240ms FLIP animation, and continue firing dragover events to verify Mail
+  // stays steadily shifted right without oscillating right and left.
+  const leadingX = mailBox.x + 8;
+  await page.mouse.move(leadingX, targetY, { steps: 10 });
+  await page.waitForTimeout(480);
+
+  await expect(page.locator('[data-tile-key="shortcut:work-notion"].dragging-placeholder')).toBeAttached();
+
+  const shiftedPositions: number[] = [];
+  const overlayLefts: number[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    await page.mouse.move(leadingX + i * 10, targetY);
+    await page.waitForTimeout(50);
+    const left = await mailTile.evaluate((el) => Math.round(el.getBoundingClientRect().left));
+    const overlayLeft = await page.evaluate(() => {
+      const overlay = document.querySelector<HTMLElement>(".drag-overlay-tile");
+      return overlay ? Math.round(parseFloat(overlay.style.left)) : Number.NaN;
+    });
+    shiftedPositions.push(left);
+    overlayLefts.push(overlayLeft);
+  }
+
+  // Mail should remain steadily shifted right (zero right-left oscillation)
+  // and the floating drag overlay must continue following the pointer.
+  expect(Math.max(...shiftedPositions) - Math.min(...shiftedPositions)).toBeLessThanOrEqual(2);
+  expect(shiftedPositions[0]).toBeGreaterThan(mailBox.x + 20);
+  expect(overlayLefts[overlayLefts.length - 1]).toBeGreaterThan(overlayLefts[0] + 20);
+
+  // Move slightly left into the gap between Docs and Notion placeholder and drop there
+  await page.mouse.move(targetX, targetY);
+  await page.waitForTimeout(60);
+  await page.mouse.up();
+
+  await expect.poll(async () => {
+    return page.evaluate(() => {
+      const raw = window.localStorage.getItem("snapTabState");
+      const state = raw ? (JSON.parse(raw) as { state?: { pages?: Array<{ tileIds: string[] }> } }).state : null;
+      return state?.pages?.[0]?.tileIds.slice(0, 3) ?? [];
+    });
+  }).toEqual(["docs", "work-notion", "mail"]);
+});
+
+test("dragging a shortcut on the main page keeps following the pointer after space opens", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "snapTabState",
+      JSON.stringify({
+        state: {
+          schemaVersion: 2,
+          pages: [{ id: "page-1", tileIds: ["docs", "mail", "github", "work-folder"] }]
+        },
+        version: 2
+      })
+    );
+  });
+  await page.goto("/newtab.html");
+
+  const docsTile = page.locator('[data-tile-key="shortcut:docs"]');
+  const mailTile = page.locator('[data-tile-key="shortcut:mail"]');
+  const githubTile = page.locator('[data-tile-key="shortcut:github"]');
+  await expect(docsTile).toBeVisible();
+  await expect(mailTile).toBeVisible();
+  await expect(githubTile).toBeVisible();
+
+  const docsBox = (await docsTile.boundingBox())!;
+  const mailBox = (await mailTile.boundingBox())!;
+  const githubBox = (await githubTile.boundingBox())!;
+  const startX = docsBox.x + docsBox.width / 2;
+  const startY = docsBox.y + docsBox.height / 2;
+  const targetY = githubBox.y + githubBox.height / 2;
+
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+
+  // Drag onto GitHub's leading edge (between Mail and GitHub) and wait for space creation
+  const leadingX = githubBox.x + 8;
+  await page.mouse.move(leadingX, targetY, { steps: 12 });
+  await page.waitForTimeout(480);
+
+  await expect(page.locator('[data-tile-key="shortcut:docs"].dragging-placeholder')).toBeAttached();
+
+  // Move across the newly opened placeholder slot (which sits at Mail's previous column)
+  // and verify the floating drag overlay keeps following the pointer.
+  const overlayLefts: number[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    await page.mouse.move(mailBox.x + 10 + i * 10, targetY);
+    await page.waitForTimeout(50);
+    const overlayLeft = await page.evaluate(() => {
+      const overlay = document.querySelector<HTMLElement>(".drag-overlay-tile");
+      return overlay ? Math.round(parseFloat(overlay.style.left)) : Number.NaN;
+    });
+    overlayLefts.push(overlayLeft);
+  }
+
+  expect(Math.abs(overlayLefts[overlayLefts.length - 1] - (mailBox.x + 60))).toBeLessThanOrEqual(20);
+
+  await page.mouse.up();
+
+  await expect.poll(async () => {
+    return page.evaluate(() => {
+      const raw = window.localStorage.getItem("snapTabState");
+      const state = raw ? (JSON.parse(raw) as { state?: { pages?: Array<{ tileIds: string[] }> } }).state : null;
+      return state?.pages?.[0]?.tileIds.slice(0, 4) ?? [];
+    });
+  }).toEqual(["mail", "docs", "github", "work-folder"]);
+});
+
+test("dragging fallback and custom image icons from folder preserves icon size and follows pointer", async ({ page }) => {
+  const iconPngBase64 = (await readFile("tests/fixtures/icon.png")).toString("base64");
+  const customImageDataUrl = `data:image/png;base64,${iconPngBase64}`;
+
+  await page.addInitScript((imgUrl: string) => {
+    window.localStorage.setItem(
+      "snapTabState",
+      JSON.stringify({
+        state: {
+          schemaVersion: 2,
+          tiles: {
+            docs: {
+              kind: "shortcut",
+              id: "docs",
+              title: "Docs",
+              url: "https://docs.google.com",
+              icon: { type: "fallback", label: "DC", background: "#4285f4" }
+            },
+            mail: {
+              kind: "shortcut",
+              id: "mail",
+              title: "Gmail",
+              url: "https://mail.google.com",
+              icon: { type: "fallback", label: "GM", background: "#ea4335" }
+            },
+            "folder-init": {
+              kind: "shortcut",
+              id: "folder-init",
+              title: "5A App",
+              url: "https://5a.example.com",
+              icon: { type: "fallback", label: "5A", background: "#334155" }
+            },
+            "folder-custom": {
+              kind: "shortcut",
+              id: "folder-custom",
+              title: "Custom",
+              url: "https://custom.example.com",
+              icon: {
+                type: "image",
+                label: "CU",
+                background: "#111827",
+                imageDataUrl: imgUrl,
+                imageMediaId: null,
+                brandIconId: null
+              }
+            },
+            "work-folder": {
+              kind: "folder",
+              id: "work-folder",
+              title: "Work",
+              icon: { type: "fallback", label: "W", background: "#64748b" },
+              childIds: ["folder-init", "folder-custom"]
+            }
+          },
+          pages: [{ id: "page-1", tileIds: ["docs", "mail", "work-folder"] }]
+        },
+        version: 2
+      })
+    );
+  }, customImageDataUrl);
+
+  await page.goto("/newtab.html");
+  await page.locator('[data-tile-key="folder:work-folder"]').click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.waitForTimeout(320);
+
+  // 1. Drag initial/fallback icon "5A" inside the folder and verify its overlay isn't shrunk
+  const initTile = page.locator('.folder-item[data-tile-key="folder-init"]');
+  const initIconBox = (await initTile.locator(".quick-link-icon").boundingBox())!;
+  await page.mouse.move(initIconBox.x + initIconBox.width / 2, initIconBox.y + initIconBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(initIconBox.x + initIconBox.width / 2 + 40, initIconBox.y + initIconBox.height / 2 + 15, {
+    steps: 6
+  });
+  await page.waitForTimeout(50);
+
+  const initOverlayBox = await page.locator(".drag-overlay-tile .quick-link-icon").boundingBox();
+  expect(initOverlayBox).not.toBeNull();
+  expect(Math.abs(initOverlayBox!.width - initIconBox.width)).toBeLessThanOrEqual(4);
+  expect(Math.abs(initOverlayBox!.height - initIconBox.height)).toBeLessThanOrEqual(4);
+  await page.mouse.up();
+
+  // 2. Drag custom image icon inside the folder and out onto the main grid, verifying
+  // its overlay matches the circular icon size (not bloated) and follows the pointer.
+  const customTile = page.locator('.folder-item[data-tile-key="folder-custom"]');
+  const customIconBox = (await customTile.locator(".quick-link-icon").boundingBox())!;
+  await page.mouse.move(customIconBox.x + customIconBox.width / 2, customIconBox.y + customIconBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(customIconBox.x + customIconBox.width / 2 + 30, customIconBox.y + customIconBox.height / 2 + 10, {
+    steps: 6
+  });
+  await page.waitForTimeout(50);
+
+  const customFolderOverlayBox = await page.locator(".drag-overlay-tile .quick-link-icon").boundingBox();
+  expect(customFolderOverlayBox).not.toBeNull();
+  expect(Math.abs(customFolderOverlayBox!.width - customIconBox.width)).toBeLessThanOrEqual(4);
+  expect(Math.abs(customFolderOverlayBox!.height - customIconBox.height)).toBeLessThanOrEqual(4);
+
+  // Drag out to backdrop and across the main grid
+  await page.mouse.move(20, 20, { steps: 10 });
+  await page.waitForTimeout(50);
+  await page.mouse.move(24, 24);
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  const mailBox = (await page.locator('[data-tile-key="shortcut:mail"]').boundingBox())!;
+  await page.mouse.move(mailBox.x + 8, mailBox.y + mailBox.height / 2, { steps: 10 });
+  await page.waitForTimeout(100);
+  const gridOverlayBefore = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>(".drag-overlay-tile");
+    const icon = el?.querySelector<HTMLElement>(".quick-link-icon")?.getBoundingClientRect();
+    return {
+      left: el ? parseFloat(el.style.left) : NaN,
+      iconWidth: icon?.width ?? 0,
+      iconHeight: icon?.height ?? 0
+    };
+  });
+  expect(gridOverlayBefore.iconWidth).toBeGreaterThanOrEqual(30);
+  expect(gridOverlayBefore.iconWidth).toBeLessThanOrEqual(90);
+  expect(Math.abs(gridOverlayBefore.iconWidth - gridOverlayBefore.iconHeight)).toBeLessThanOrEqual(2);
+
+  await page.mouse.move(mailBox.x + 48, mailBox.y + mailBox.height / 2, { steps: 6 });
+  await page.waitForTimeout(60);
+  const gridOverlayAfterLeft = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>(".drag-overlay-tile");
+    return el ? parseFloat(el.style.left) : NaN;
+  });
+  expect(gridOverlayAfterLeft).toBeGreaterThan(gridOverlayBefore.left + 20);
+  await page.mouse.up();
+});
+
 test("dev root renders the New Tab Surface", async ({ page }) => {
   const pageErrors: Error[] = [];
   page.on("pageerror", (error) => pageErrors.push(error));

@@ -17,6 +17,7 @@ export type DragSource =
       folderId: TileId;
       pageId: string;
       index: number;
+      initialPosition?: { x: number; y: number };
     };
 
 export type DropTarget =
