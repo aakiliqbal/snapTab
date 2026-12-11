@@ -4,7 +4,7 @@ This document captures current SnapTab implementation notes. Detailed architectu
 
 ## Product Direction
 
-SnapTab is a local-first Chrome new tab extension shaped by familiar new tab productivity patterns. The first version intentionally avoids account sync and backend services. User data lives locally and can be exported/imported as a portable JSON backup.
+SnapTab is a local-first Chrome new tab extension shaped by familiar new tab productivity patterns. The first version intentionally avoids account sync and backend services. Settings, shortcuts, and supported media can be exported and imported as a portable JSON backup.
 
 ## Current Feature Set
 
@@ -15,9 +15,9 @@ SnapTab is a local-first Chrome new tab extension shaped by familiar new tab pro
 - Canvas edit toggle with Widget frames and alignment guides; tile drag is disabled while arranging Widgets.
 - Toolbar popup for adding the active browser tab as a shortcut with the shared shortcut editor form.
 - Folder tiles that open as modal overlays.
-- Shortcut editing with title, URL, fallback label/color, uploaded icon image, and Simple Icons recommendations.
+- Shortcut editing with title, URL, fallback label/color, website and uploaded icons, local image editing in Icon Studio, and Simple Icons recommendations.
 - Bundled default shortcuts with Simple Icons for common websites.
-- User-uploaded wallpaper, including GIFs, stored as data URLs in active runtime state.
+- User-uploaded image, GIF, and video wallpapers stored in IndexedDB.
 - Wallpaper dim and blur controls.
 - Search provider presets: Google, Bing, Yahoo, Yandex, DuckDuckGo.
 - Search Widget customization: enabled state, provider tabs, search mark, rounded corners, opacity.
@@ -26,7 +26,7 @@ SnapTab is a local-first Chrome new tab extension shaped by familiar new tab pro
 - Date & Time Widget customization: clock mode, time/date formatting, seconds, color controls, and visual surface settings.
 - Snap Feed Widget customization: RSS/Atom Feed Sources, all-feeds or selected-feed mode, OPML import/export, feed checks, refresh interval, item limits, thumbnails, snippets, and visual surface settings.
 - Right-side settings drawer opened by a gear button.
-- Full JSON export/import backup with replace-only restore.
+- JSON backup with replace-only restore for settings, shortcuts, and available image media. Video wallpapers are excluded.
 - Automated build checks plus unit and browser smoke tests.
 - Manual release automation with GitHub Actions.
 
@@ -80,6 +80,9 @@ src/domain/backup.ts          Backup parsing and compatibility defaults
 src/domain/rss.ts             OPML parsing, RSS/Atom parsing, and Feed Item normalization
 src/stores/useTabStore.ts     Zustand + immer persisted state store
 src/infrastructure/fileData.ts  File-to-data-URL adapter
+src/infrastructure/mediaStore.ts  IndexedDB media storage
+src/infrastructure/mediaAssets.ts Media migration and backup export
+src/infrastructure/siteIcons.ts Website icon lookup and fallback
 CONTEXT.md                    Domain glossary and current decisions
 docs/hld.md                   High-level design
 docs/lld-drag-drop.md         Drag/drop low-level design
@@ -99,7 +102,7 @@ Top-level fields:
 - `layout`: legacy layout settings kept for migration and compatibility.
 - `canvas`: fixed-viewport Canvas settings, Widget enabled state, Widget placement, and Widget settings.
 - `themeId`: global visual preset applied through CSS variables.
-- `wallpaper`: wallpaper data URL plus stable media ID, dim, and blur settings.
+- `wallpaper`: wallpaper type, media ID, dim, and blur settings. Legacy images can still carry an inline data URL.
 - `tiles`: flat map of all `Shortcut` and `Folder` records by ID.
 - `pages`: ordered Shortcut Pages. Each page owns a `tileIds[]` list for Top-Level Tile display order.
 
@@ -111,30 +114,32 @@ Snap Feed stores only user Feed Sources in Widget settings: ID, title, and URL. 
 
 - `fallback`: generated label and background color.
 - `brand`: bundled Simple Icons ID.
-- `image`: uploaded image data URL plus stable media ID.
+- `image`: a media ID, inline data URL, or remote favicon URL.
 
 Folders store child shortcuts by ID through `childIds[]`; child shortcut records still live in the flat `tiles` map. Folders with fewer than two valid children are dissolved during normalization or folder cleanup. Deleting a Folder deletes its contained Shortcuts. Legacy schema v1 runtime state is migrated on load from `quickLinks`, nested folder `quickLinks`, and `topLevelTiles` into the v2 flat map and page structure.
 
 ## Storage
 
-Runtime state is persisted by Zustand persist in `src/stores/useTabStore.ts`. In Chrome extension context it writes to `chrome.storage.local`; in Vite dev it falls back to `window.localStorage`.
+Zustand persist writes `TabState` to `chrome.storage.local` in the extension and to `window.localStorage` in Vite development. Snap Feed and weather caches use the same storage split with separate keys.
 
-Wallpaper and uploaded shortcut icons are stored as portable data URLs inside `TabState`. IndexedDB media storage is intentionally not part of the MVP runtime persistence path.
+IndexedDB stores wallpaper and custom shortcut media as blobs. `TabState` references them by media ID. Startup migration moves supported legacy inline images to IndexedDB and preserves the inline fallback if the asset cannot be saved.
 
-The manifest includes:
+### Extension Permissions
 
-```json
-"permissions": ["storage", "activeTab"],
-"optional_host_permissions": ["https://*/*", "http://*/*"]
-```
-
-`storage` persists local-first state. `activeTab` temporarily lets the toolbar popup prefill the shortcut title and URL from the current tab after the user clicks the extension icon. Optional host permissions allow the background service worker to fetch RSS/Atom feeds that block normal browser CORS requests, and are requested only for user-provided feed domains.
+| Manifest permission | Purpose |
+| --- | --- |
+| `storage` | Saves extension state, feed caches, and weather caches in Chrome's local extension storage. |
+| `unlimitedStorage` | Provides local storage capacity for media assets such as video wallpapers and custom shortcut images. |
+| `activeTab` | Gives the toolbar popup temporary access to the active tab's title, URL, and available favicon after the user clicks the extension icon. |
+| `optional_host_permissions` | Declares HTTP and HTTPS so Chrome can grant access when a user adds a feed. SnapTab requests a match pattern for the feed's scheme and exact hostname at runtime. |
 
 Snap Feed fetching runs through `public/background.js`. The New Tab Surface sends a feed URL to the service worker, the worker fetches the XML using extension host permissions, and the UI parses the returned text through `src/domain/rss.ts`. In Vite dev, where no extension service worker exists, the service falls back to direct `fetch` and may hit CORS.
 
+Other external requests include searches to the chosen provider, place lookups and forecasts to Open-Meteo, and site icon and feed preview requests. The user-facing policy describes when these happen and which data the requests contain. [Privacy policy](PRIVACY.md)
+
 ## Backup And Restore
 
-JSON export serializes the full `TabState`, including wallpaper and uploaded icon data URLs so backups stay portable.
+JSON export serializes `TabState` and embeds available wallpaper and shortcut images as data URLs so backups stay portable. Export omits video wallpapers and reports when media was skipped or could not be read. Import moves supported inline images into IndexedDB.
 
 Snap Feed subscriptions are included in JSON Backup as Widget settings. OPML import/export is separate and only moves Feed Sources, not wallpaper, shortcuts, widget placement, or fetched article cache.
 
@@ -173,7 +178,9 @@ Current bundled icon set:
 
 When a shortcut is saved, the app tries to match a bundled Simple Icon using the title and URL. The shortcut editor also shows recommended icons based on the same matcher. If no match is found, the app uses fallback label/color. If the user uploads an icon image, the uploaded image wins.
 
-The New Tab Surface shortcut modal and Toolbar Popup share `src/ui/shortcut-editor/ShortcutForm.tsx`, so title/URL editing, icon uploads, fallback colors, and brand icon recommendations stay aligned across both surfaces. Shortcut tile/icon rendering belongs to the Shortcut Grid Widget under `src/ui/widgets/shortcut-grid/shortcuts/`.
+The New Tab Surface shortcut modal and Toolbar Popup share `src/ui/shortcut-editor/ShortcutForm.tsx`. Both offer uploads and website icon lookup. Icon Studio crops editable images and can remove their background locally. Shortcut tile and icon rendering belong to the Shortcut Grid Widget under `src/ui/widgets/shortcut-grid/shortcuts/`.
+
+The popup automatically tries icon.horse using the active website's hostname before the user saves the shortcut. It keeps the tab's favicon if the lookup fails. The editor's manual lookup can display Google's fallback icon when icon.horse cannot provide an editable image.
 
 Simple Icons is CC0 as a package, but individual brand marks remain subject to their trademark guidelines.
 
@@ -216,7 +223,7 @@ Load the built extension from `dist/` through `chrome://extensions/` with Develo
 - Vitest runs `tests/unit/**/*.test.ts` in a Node environment.
 - Vitest also includes TSX unit tests; selected RSS parser/service tests run in jsdom for DOMParser and browser API seams.
 - Playwright smoke tests run from `tests/smoke/` against `http://127.0.0.1:4173`; its web server command is `npm run build && npm run preview -- --port 4173`.
-- Manifest V3 declares the new-tab override, toolbar action popup, `storage`, `activeTab`, optional `http`/`https` host permissions for Snap Feed, and a background service worker. There is no content script.
+- The Manifest V3 package consists of the new-tab override, toolbar action popup, and RSS/Atom background service worker. [Extension manifest](../public/manifest.json)
 
 ## Release Workflow
 
@@ -224,14 +231,16 @@ Release automation lives in `.github/workflows/release.yml`.
 
 The workflow is manual-only, must run from `main`, installs with `npm ci`, auto-selects the next unused patch version from `package.json`, syncs `package.json`, `package-lock.json`, and `public/manifest.json`, builds `dist/`, zips it, creates a `vX.Y.Z` GitHub release, and generates release notes from commit subjects since the previous tag.
 
+### Chrome Web Store Submission
+
+Upload the ZIP from the GitHub release to the Chrome Web Store Developer Dashboard. Keep the Store listing and Privacy practices disclosures consistent with the submitted build. Use the public privacy policy URL and justify the permissions in the ZIP's manifest. Describe the customizable new tab page as the extension's single purpose, including the toolbar shortcut capture and its automatic icon lookup. [Public privacy policy URL](https://github.com/aakiliqbal/snapTab/blob/main/docs/PRIVACY.md) · [Chrome Web Store privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy)
+
 ## Current Known Gaps
 
 - **Done**: Drag/drop session logic extracted to `useGridDragSession` hook.
 - Drag UI routes most drops through `createDropAction()` but does not use domain `resolveDrop()` in production.
 - Touch drag is not implemented.
-- Snap Feed favicon lookup uses Google's favicon service as a non-blocking image fallback; shortcut favicon lookup for unknown websites is not implemented.
 - Keyboard focus trapping for modals/drawer is not complete.
-- Chrome Web Store assets and privacy text are not prepared.
 - dnd-kit is not installed; current drag implementation is native HTML drag. Reintroduce it only through a deliberate future ADR.
 
 See `docs/roadmap-issues.md` for issue-ready future slices.

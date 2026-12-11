@@ -32,6 +32,8 @@ SnapTab is a local-first Chrome new tab extension for building a personalized, f
 
 SnapTab replaces Chrome's new tab page with a customizable workspace. It combines search, shortcuts, folders, weather, date/time, Snap Feed RSS, wallpaper controls, and backup tools in a single Manifest V3 extension.
 
+[Install SnapTab from the Chrome Web Store](https://chromewebstore.google.com/detail/snaptab/goaapjbfhojeakbmoimclndfpikjknna)
+
 The app is shaped by familiar new tab productivity patterns, but it is its own implementation and product direction.
 
 ## Features
@@ -44,17 +46,17 @@ The app is shaped by familiar new tab productivity patterns, but it is its own i
 - Date & Time widget with clock/date display modes and color controls
 - Snap Feed widget for RSS/Atom feeds with direct extension fetch, OPML import/export, feed checks, thumbnails, refresh, and per-feed item limits
 - Shortcut add, edit, delete, reorder, and drag behavior
-- Toolbar popup for saving the current active website as a shortcut
+- Toolbar popup for saving the active website as a shortcut, with automatic website icon lookup
 - Folder creation by dragging shortcuts together
 - Folder edit, delete, child reorder, and drag-out promotion flows
 - Cross-page tile drag using page-edge hover navigation
-- User-uploaded wallpapers, including static images and GIFs
+- User-uploaded image, GIF, and video wallpapers
 - Wallpaper dim and blur controls
-- Shortcut icons from brand matches, uploaded images, or generated fallback labels
+- Shortcut icons from brand matches, websites, uploaded images, or generated labels, with cropping and background removal in Icon Studio
 - Settings drawer for search, grid, wallpaper, and backup controls
 - JSON backup export and replace-only import
-- Local-first persistence through Chrome storage
-- RSS feed fetching through a Manifest V3 background service worker with default host permissions for `http` and `https` feeds
+- Local-first persistence through Chrome storage and IndexedDB
+- RSS feed fetching through a Manifest V3 background service worker with optional access to the feed hosts you add
 - Reduced motion support
 
 ## Technology
@@ -125,16 +127,15 @@ After each new build, click the extension card's reload button in `chrome://exte
 
 SnapTab is local-first. There is no backend account or sync service in the current app.
 
-Runtime state is persisted to `chrome.storage.local`, with a localStorage fallback for development. Backups are portable JSON files that replace the current state on import.
+SnapTab stores settings and shortcuts in `chrome.storage.local` and keeps wallpaper and custom icon files in IndexedDB. The Vite development server uses `localStorage` for settings and shortcuts.
 
-Uploaded wallpapers and shortcut icons are kept portable as data URLs or media-backed records in the local extension environment.
+Portable JSON backups include settings, shortcuts, Snap Feed subscriptions, and available wallpaper and shortcut images. JSON backups exclude video wallpapers and cached articles. Importing a JSON backup replaces the current state after confirmation. OPML import and export cover Snap Feed subscriptions only.
 
-Snap Feed subscriptions are stored in the same local state and are included in JSON backups. OPML import/export is scoped to Snap Feed subscriptions only. Feed article caches remain runtime cache data and are not mixed into user feed configuration.
-
-The extension manifest includes broad `http`/`https` host permissions so the background service worker can fetch common RSS/Atom feeds that do not expose browser CORS headers. Test Snap Feed from the installed `chrome-extension://.../newtab.html` page; Vite dev pages still run as normal web origins.
+When a feed needs access, Chrome prompts for the specific HTTP or HTTPS host. To test that permission flow, load the unpacked extension and open Snap Feed from SnapTab's new tab page.
 
 ## Project Docs
 
+- [Privacy policy](docs/PRIVACY.md)
 - [Development notes](docs/development.md)
 - [High-level design](docs/hld.md)
 - [Drag-and-drop low-level design](docs/lld-drag-drop.md)
