@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { produce } from "immer";
 import { useShallow } from "zustand/react/shallow";
-import { findBrandIconRecommendations, type BrandIcon } from "../../domain/brandIcons";
 import { type FolderEditDraft, type ShortcutDraft } from "../../domain/drafts";
 import {
   describeBackupReplacement,
@@ -17,7 +16,6 @@ import {
 } from "../../domain/tabState";
 import type { ThemeId } from "../../domain/themes";
 import {
-  applyRecommendedIcon,
   createShortcutFromDraft,
   deleteFolderFromState,
   deleteShortcutFromState,
@@ -79,7 +77,21 @@ export function useNewTabController() {
   const setWallpaper = useTabStore((state) => state.setWallpaper);
   const [shortcutDraft, setShortcutDraft] = useState<ShortcutDraft | null>(null);
   const [folderDraft, setFolderDraft] = useState<FolderEditDraft | null>(null);
-  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+  const [activeFolderId, setActiveFolderIdState] = useState<string | null>(null);
+  const [activeFolderOriginRect, setActiveFolderOriginRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  function setActiveFolderId(
+    folderId: string | null,
+    originRect?: { left: number; top: number; width: number; height: number } | null
+  ) {
+    setActiveFolderIdState(folderId);
+    setActiveFolderOriginRect(folderId ? (originRect ?? null) : null);
+  }
   const [isSettingsDrawerOpen, setIsSettingsDrawerOpen] = useState(false);
   const [wallpaperMessage, setWallpaperMessage] = useState<string | null>(null);
   const [shortcutIconMessage, setShortcutIconMessage] = useState<string | null>(null);
@@ -151,10 +163,6 @@ export function useNewTabController() {
   const topLevelTiles = useMemo(() => resolveTopLevelTiles(tabState), [tabState.pages, tabState.tiles]);
   const hasOverlayOpen = isSettingsDrawerOpen || shortcutDraft !== null || folderDraft !== null || activeFolderId !== null;
   const activeFolder = useMemo(() => resolveActiveFolder(tabState, activeFolderId), [activeFolderId, tabState.tiles]);
-  const shortcutIconRecommendations = useMemo(
-    () => (shortcutDraft ? findBrandIconRecommendations(shortcutDraft.title, shortcutDraft.url) : []),
-    [shortcutDraft?.title, shortcutDraft?.url]
-  );
 
   function persistState(nextState: TabState) {
     replaceTabState(nextState);
@@ -499,14 +507,6 @@ export function useNewTabController() {
     }
   }
 
-  function chooseRecommendedIcon(icon: BrandIcon) {
-    if (!shortcutDraft) {
-      return;
-    }
-
-    setShortcutDraft(applyRecommendedIcon(shortcutDraft, icon));
-  }
-
   async function resetWallpaper() {
     const previousWallpaper = tabState.wallpaper;
     setWallpaper({
@@ -616,6 +616,7 @@ export function useNewTabController() {
   return {
     activeFolder,
     activeFolderId,
+    activeFolderOriginRect,
     activeSearchProvider,
     activeShortcutPage,
     backupMessage,
@@ -631,7 +632,6 @@ export function useNewTabController() {
     changeWallpaperSetting,
     changeWidgetOpacity,
     changeWeatherWidgetSettings,
-    chooseRecommendedIcon,
     deleteFolder,
     deleteShortcut,
     dispatchDropAction,
@@ -645,7 +645,6 @@ export function useNewTabController() {
     openEditShortcutDialog,
     shortcutDraft,
     shortcutIconMessage,
-    shortcutIconRecommendations,
     resetWallpaper,
     renameFolder,
     saveFolder,

@@ -1,5 +1,8 @@
-import type { ShortcutGridWidgetSettings, WidgetState } from "../../../domain/canvas";
+import { useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import type { ShortcutGridWidgetSettings, ShortcutPageAnimation, WidgetState } from "../../../domain/canvas";
 import { RangeRow, WidgetVisualControls } from "../WidgetContextMenuControls";
+import { shortcutPageAnimations, shortcutPageVariants, type PageTransitionCustom } from "./pageAnimations";
 
 type ShortcutGridWidgetContextMenuProps = {
   changeShortcutGridWidgetSetting: <K extends keyof ShortcutGridWidgetSettings>(
@@ -10,11 +13,35 @@ type ShortcutGridWidgetContextMenuProps = {
   shortcutGridWidget: WidgetState<ShortcutGridWidgetSettings>;
 };
 
+const previewSwatches = [
+  ["#38bdf8", "#818cf8", "#34d399", "#fbbf24"],
+  ["#f472b6", "#fb7185", "#a78bfa", "#22d3ee"]
+];
+
 export function ShortcutGridWidgetContextMenu({
   changeShortcutGridWidgetSetting,
   setEnabled,
   shortcutGridWidget
 }: ShortcutGridWidgetContextMenuProps) {
+  const [previewPage, setPreviewPage] = useState(0);
+  const [previewDirection, setPreviewDirection] = useState<1 | -1>(1);
+  const reducedMotion = Boolean(useReducedMotion());
+  const activeAnimation =
+    shortcutPageAnimations.find((option) => option.id === shortcutGridWidget.settings.pageAnimation) ??
+    shortcutPageAnimations[0];
+
+  function triggerPreview(nextDirection: 1 | -1 = 1) {
+    setPreviewDirection(nextDirection);
+    setPreviewPage((current) => (current + 1) % 2);
+  }
+
+  const previewCustom: PageTransitionCustom = {
+    direction: previewDirection,
+    animation: shortcutGridWidget.settings.pageAnimation,
+    instant: false,
+    reducedMotion
+  };
+
   return (
     <>
       <header className="widget-context-header">
@@ -32,6 +59,53 @@ export function ShortcutGridWidgetContextMenu({
           onChange={(event) => changeShortcutGridWidgetSetting("openInNewTab", event.target.checked)}
           type="checkbox"
         />
+      </label>
+      <div className="shortcut-anim-preview-card">
+        <div className="shortcut-anim-preview-header">
+          <span>{activeAnimation.description}</span>
+          <button onClick={() => triggerPreview(previewPage === 0 ? 1 : -1)} type="button">
+            Preview
+          </button>
+        </div>
+        <div
+          aria-hidden="true"
+          className={`shortcut-anim-preview-stage${shortcutGridWidget.settings.pageAnimation === "cube" ? " is-perspective" : ""}`}
+        >
+          <AnimatePresence initial={false} mode="sync" custom={previewCustom}>
+            <motion.div
+              animate="animate"
+              className="shortcut-anim-preview-page"
+              custom={previewCustom}
+              exit="exit"
+              initial="initial"
+              key={previewPage}
+              style={{
+                backfaceVisibility: shortcutGridWidget.settings.pageAnimation === "cube" ? "hidden" : undefined
+              }}
+              variants={shortcutPageVariants}
+            >
+              {previewSwatches[previewPage].map((color) => (
+                <span className="shortcut-anim-preview-dot" key={color} style={{ background: color }} />
+              ))}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
+      <label>
+        <span>Page scroll animation</span>
+        <select
+          value={shortcutGridWidget.settings.pageAnimation}
+          onChange={(event) => {
+            changeShortcutGridWidgetSetting("pageAnimation", event.target.value as ShortcutPageAnimation);
+            triggerPreview(1);
+          }}
+        >
+          {shortcutPageAnimations.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </select>
       </label>
       <RangeRow
         label="Icon size"

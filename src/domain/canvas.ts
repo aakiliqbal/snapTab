@@ -4,6 +4,9 @@ export type WidgetId = "search" | "shortcutGrid" | "weather" | "dateTime" | "rss
 
 export type WidgetInstanceId = string;
 
+export const MIN_WIDGET_SPAN = 0.25;
+export type GridSnapStep = 1 | 0.5 | 0.25;
+
 export type WidgetPlacement = {
   x: number;
   y: number;
@@ -34,6 +37,8 @@ export type SearchWidgetSettings = {
   visual: WidgetVisualSettings;
 };
 
+export type ShortcutPageAnimation = "slide" | "cube" | "stack" | "wheel" | "accordion" | "fade" | "none";
+
 export type ShortcutGridWidgetSettings = {
   iconSize: number;
   columnSpacing: number;
@@ -41,6 +46,7 @@ export type ShortcutGridWidgetSettings = {
   openInNewTab: boolean;
   showLabels: boolean;
   showPageDots: boolean;
+  pageAnimation: ShortcutPageAnimation;
   visual: WidgetVisualSettings;
 };
 
@@ -193,6 +199,7 @@ export const defaultCanvasState: CanvasState = {
         openInNewTab: true,
         showLabels: true,
         showPageDots: true,
+        pageAnimation: "slide",
         visual: defaultWidgetVisualSettings
       }
     },
@@ -372,8 +379,8 @@ export function resolveResponsiveDefaultWidgetPlacement(
 }
 
 export function clampPlacementToCanvas(placement: WidgetPlacement, grid: CanvasGrid): WidgetPlacement {
-  const width = Math.min(Math.max(1, placement.width), grid.columns);
-  const height = Math.min(Math.max(1, placement.height), grid.rows);
+  const width = Math.min(Math.max(MIN_WIDGET_SPAN, placement.width), grid.columns);
+  const height = Math.min(Math.max(MIN_WIDGET_SPAN, placement.height), grid.rows);
   return {
     ...placement,
     x: Math.min(Math.max(0, placement.x), Math.max(0, grid.columns - width)),
@@ -388,8 +395,8 @@ export function isPlacementInsideCanvas(placement: WidgetPlacement, grid: Canvas
   return (
     placement.x >= 0 &&
     placement.y >= 0 &&
-    placement.width >= 1 &&
-    placement.height >= 1 &&
+    placement.width >= MIN_WIDGET_SPAN &&
+    placement.height >= MIN_WIDGET_SPAN &&
     placement.x + placement.width <= grid.columns &&
     placement.y + placement.height <= grid.rows
   );
@@ -450,6 +457,213 @@ export function findNearestFreePlacement(
 
   candidates.sort((a, b) => distance(a, preferred) - distance(b, preferred));
   return candidates.find((candidate) => !doesPlacementOverlap(candidate, widgets, widgetId)) ?? null;
+}
+
+export type WidgetNudgeDirection = "left" | "right" | "up" | "down";
+export type WidgetResizeEdge = "left" | "right" | "top" | "bottom";
+export type CanvasAlignmentGuide = {
+  axis: "x" | "y";
+  label: string;
+  cellPosition: number;
+};
+
+export function snapValueToStep(value: number, step: number): number {
+  if (!Number.isFinite(step) || step <= 0) {
+    return value;
+  }
+
+  return Math.round(Math.round(value / step) * step * 1000) / 1000;
+}
+
+export function snapPlacementToGrid(
+  placement: WidgetPlacement,
+  grid: CanvasGrid,
+  step = 1,
+  widgetId?: WidgetId
+): WidgetPlacement {
+  const minSpan = Math.min(1, Math.max(MIN_WIDGET_SPAN, step));
+  const width = Math.max(minSpan, Math.min(grid.columns, snapValueToStep(placement.width, step)));
+  const rawHeight = widgetId === "search" ? 1 : snapValueToStep(placement.height, step);
+  const height = Math.max(minSpan, Math.min(grid.rows, rawHeight));
+  const x = snapValueToStep(placement.x, step);
+  const y = snapValueToStep(placement.y, step);
+
+  return clampPlacementToCanvas(
+    {
+      ...placement,
+      x,
+      y,
+      width,
+      height
+    },
+    grid
+  );
+}
+
+export function nudgeWidgetPlacement(
+  placement: WidgetPlacement,
+  direction: WidgetNudgeDirection,
+  step: number,
+  grid: CanvasGrid,
+  widgets: CanvasWidgets,
+  widgetId: WidgetId
+): WidgetPlacement {
+  const deltaX = direction === "left" ? -step : direction === "right" ? step : 0;
+  const deltaY = direction === "up" ? -step : direction === "down" ? step : 0;
+  const candidate = clampPlacementToCanvas(
+    {
+      ...placement,
+      x: snapValueToStep(placement.x + deltaX, step),
+      y: snapValueToStep(placement.y + deltaY, step),
+      height: widgetId === "search" ? 1 : placement.height
+    },
+    grid
+  );
+
+  return resolveWidgetPlacement(candidate, grid, widgets, widgetId, placement);
+}
+
+export function resizeWidgetPlacementEdge(
+  placement: WidgetPlacement,
+  edge: WidgetResizeEdge,
+  delta: number,
+  step: number,
+  grid: CanvasGrid,
+  widgets: CanvasWidgets,
+  widgetId: WidgetId,
+  resizeAxis: "both" | "horizontal" = "both"
+): WidgetPlacement {
+  if (resizeAxis === "horizontal" && (edge === "top" || edge === "bottom")) {
+    return placement;
+  }
+
+  const minSpan = Math.min(1, Math.max(MIN_WIDGET_SPAN, step));
+  let left = placement.x;
+  let right = placement.x + placement.width;
+  let top = placement.y;
+  let bottom = placement.y + placement.height;
+  const signedDelta = snapValueToStep(delta, step);
+
+  if (edge === "left") {
+    left = Math.min(Math.max(0, snapValueToStep(left + signedDelta, step)), right - minSpan);
+  } else if (edge === "right") {
+    right = Math.max(Math.min(grid.columns, snapValueToStep(right + signedDelta, step)), left + minSpan);
+  } else if (edge === "top") {
+    top = Math.min(Math.max(0, snapValueToStep(top + signedDelta, step)), bottom - minSpan);
+  } else if (edge === "bottom") {
+    bottom = Math.max(Math.min(grid.rows, snapValueToStep(bottom + signedDelta, step)), top + minSpan);
+  }
+
+  const candidate = clampPlacementToCanvas(
+    {
+      ...placement,
+      x: left,
+      y: top,
+      width: Math.max(minSpan, snapValueToStep(right - left, step)),
+      height: widgetId === "search" ? 1 : Math.max(minSpan, snapValueToStep(bottom - top, step))
+    },
+    grid
+  );
+
+  return resolveWidgetPlacement(candidate, grid, widgets, widgetId, placement);
+}
+
+export function centerWidgetPlacement(
+  placement: WidgetPlacement,
+  axis: "horizontal" | "vertical",
+  grid: CanvasGrid,
+  widgets: CanvasWidgets,
+  widgetId: WidgetId,
+  step = 1
+): WidgetPlacement {
+  const candidate = clampPlacementToCanvas(
+    {
+      ...placement,
+      x: axis === "horizontal" ? snapValueToStep(centerOffset(grid.columns, placement.width), step) : placement.x,
+      y: axis === "vertical" ? snapValueToStep(centerOffset(grid.rows, placement.height), step) : placement.y
+    },
+    grid
+  );
+
+  return resolveWidgetPlacement(candidate, grid, widgets, widgetId, placement);
+}
+
+export function getCanvasAlignmentGuides(
+  placement: WidgetPlacement,
+  grid: CanvasGrid,
+  widgets: CanvasWidgets,
+  widgetId: WidgetId,
+  threshold = 0.2
+): CanvasAlignmentGuide[] {
+  const guides: CanvasAlignmentGuide[] = [];
+  const xMid = placement.x + placement.width / 2;
+  const xEnd = placement.x + placement.width;
+  const yMid = placement.y + placement.height / 2;
+  const yEnd = placement.y + placement.height;
+
+  const canvasXTargets = [
+    { label: "Left", position: 0 },
+    { label: "Center", position: grid.columns / 2 },
+    { label: "Right", position: grid.columns }
+  ];
+  const canvasYTargets = [
+    { label: "Top", position: 0 },
+    { label: "Middle", position: grid.rows / 2 },
+    { label: "Bottom", position: grid.rows }
+  ];
+
+  for (const target of canvasXTargets) {
+    const matches =
+      Math.abs(placement.x - target.position) <= threshold ||
+      Math.abs(xMid - target.position) <= threshold ||
+      Math.abs(xEnd - target.position) <= threshold;
+    if (matches) {
+      guides.push({ axis: "x", label: target.label, cellPosition: target.position });
+    }
+  }
+
+  for (const target of canvasYTargets) {
+    const matches =
+      Math.abs(placement.y - target.position) <= threshold ||
+      Math.abs(yMid - target.position) <= threshold ||
+      Math.abs(yEnd - target.position) <= threshold;
+    if (matches) {
+      guides.push({ axis: "y", label: target.label, cellPosition: target.position });
+    }
+  }
+
+  for (const [otherId, otherWidget] of Object.entries(widgets) as Array<[WidgetId, CanvasWidgets[WidgetId]]>) {
+    if (otherId === widgetId || !otherWidget.enabled) {
+      continue;
+    }
+
+    const other = otherWidget.placement;
+    const siblingXPositions = [other.x, other.x + other.width / 2, other.x + other.width];
+    for (const pos of siblingXPositions) {
+      if (
+        (Math.abs(placement.x - pos) <= threshold ||
+          Math.abs(xMid - pos) <= threshold ||
+          Math.abs(xEnd - pos) <= threshold) &&
+        !guides.some((guide) => guide.axis === "x" && Math.abs(guide.cellPosition - pos) <= 0.01)
+      ) {
+        guides.push({ axis: "x", label: "Align", cellPosition: pos });
+      }
+    }
+
+    const siblingYPositions = [other.y, other.y + other.height / 2, other.y + other.height];
+    for (const pos of siblingYPositions) {
+      if (
+        (Math.abs(placement.y - pos) <= threshold ||
+          Math.abs(yMid - pos) <= threshold ||
+          Math.abs(yEnd - pos) <= threshold) &&
+        !guides.some((guide) => guide.axis === "y" && Math.abs(guide.cellPosition - pos) <= 0.01)
+      ) {
+        guides.push({ axis: "y", label: "Align", cellPosition: pos });
+      }
+    }
+  }
+
+  return guides;
 }
 
 function distance(first: WidgetPlacement, second: WidgetPlacement) {

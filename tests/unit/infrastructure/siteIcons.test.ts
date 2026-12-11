@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  SITE_ICON_OUTPUT_SIZE,
   fetchSiteIcon,
   googleFaviconUrl,
   iconHorseUrl,
   siteDomainFromInput
 } from "../../../src/infrastructure/siteIcons";
+import { ICON_CROP_OUTPUT_SIZE } from "../../../src/domain/iconCrop";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -78,5 +80,10 @@ describe("fetchSiteIcon", () => {
 
     expect(result.provider).toBe("google");
     expect(result.editable).toBe(false);
+  });
+
+  it("targets 512px HD output for fetched and cropped icons", () => {
+    expect(SITE_ICON_OUTPUT_SIZE).toBe(512);
+    expect(ICON_CROP_OUTPUT_SIZE).toBe(512);
   });
 });

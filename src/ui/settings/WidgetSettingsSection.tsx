@@ -5,7 +5,7 @@ type WidgetSettingsSectionProps = {
 
 export function WidgetSettingsSection({ changeWidgetOpacity, widgetOpacity }: WidgetSettingsSectionProps) {
   return (
-    <section className="settings-group" aria-labelledby="settings-widgets-title">
+    <section className="settings-group" id="settings-section-widgets" aria-labelledby="settings-widgets-title">
       <h2 id="settings-widgets-title">Widgets</h2>
       <label>
         <span>Widget translucency</span>

@@ -19,7 +19,7 @@ export function WallpaperSettingsSection({
   const wallpaperSource = useWallpaperSource(wallpaper);
 
   return (
-    <section className="settings-group">
+    <section className="settings-group" id="settings-section-wallpaper">
       <h2>Wallpaper</h2>
       <div className="wallpaper-preview">
         <div className="wallpaper-preview-image" aria-hidden="true">

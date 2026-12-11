@@ -45,7 +45,10 @@ export type CanvasWidgetController = {
   gridRef: RefObject<HTMLElement | null>;
   hasOverlayOpen: boolean;
   openEditShortcutDialog: (shortcut: Shortcut, folderId?: string | null) => void;
-  setActiveFolderId: (folderId: string | null) => void;
+  setActiveFolderId: (
+    folderId: string | null,
+    originRect?: { left: number; top: number; width: number; height: number } | null
+  ) => void;
   setActiveShortcutPage: (pageIndex: number | ((current: number) => number)) => void;
   setWidgetEnabled: (widgetId: WidgetId, enabled: boolean, grid?: CanvasGrid) => void;
   topLevelTiles: ResolvedTopLevelTile[];

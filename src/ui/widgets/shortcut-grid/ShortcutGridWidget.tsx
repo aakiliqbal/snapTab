@@ -1,4 +1,4 @@
-import { CSSProperties, useEffect, useMemo, useRef, type RefObject } from "react";
+import { CSSProperties, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { DropAction } from "../../../domain/dropActions";
 import type { ResolvedTopLevelTile } from "../../../domain/tabOperations";
 import type { Shortcut, TabState } from "../../../domain/tabState";
@@ -21,7 +21,10 @@ type ShortcutGridWidgetProps = {
   isCanvasEditMode: boolean;
   onClearOutgoingDrag: () => void;
   onEditShortcut: (shortcut: Shortcut) => void;
-  onSetActiveFolderId: (folderId: string | null) => void;
+  onSetActiveFolderId: (
+    folderId: string | null,
+    originRect?: { left: number; top: number; width: number; height: number } | null
+  ) => void;
   outgoingDragSource: DragSource | null;
   setActiveShortcutPage: (pageIndex: number | ((current: number) => number)) => void;
   settings: TabState["canvas"]["widgets"]["shortcutGrid"]["settings"];
@@ -51,6 +54,7 @@ export function ShortcutGridWidget({
   const wheelDeltaRef = useRef(0);
   const wheelLockUntilRef = useRef(0);
   const widgetElementRef = useRef<HTMLDivElement | null>(null);
+  const [pageDirection, setPageDirection] = useState<1 | -1>(1);
   const { activeShortcutPageIndex, gridLayout, pageCapacity, pageCount, visibleShortcutPageItems } = useMemo(
     () => deriveShortcutGridWidgetModel({ activeShortcutPage, canvasMetrics, settings, tabState, topLevelTiles, widgetPlacement }),
     [
@@ -82,7 +86,7 @@ export function ShortcutGridWidget({
     "--quick-link-tile-gap": tileGap,
     ...getWidgetSurfaceStyle(settings),
     "--widget-padding": settings.showPageDots && pageCount > 1 ? "18px 18px 8px" : "18px 18px 0",
-    "--widget-radius": "28px",
+    "--widget-radius": "24px",
     "--shortcut-footer-height": `${footerHeight}px`
   } as CSSProperties;
   const dragOverlayStyle = {
@@ -108,14 +112,30 @@ export function ShortcutGridWidget({
     return () => element.removeEventListener("wheel", onWheel);
   });
 
+  const handlePageSelect = useCallback(
+    (updater: number | ((current: number) => number), explicitDirection?: 1 | -1) => {
+      if (explicitDirection) {
+        setPageDirection(explicitDirection);
+      }
+      setActiveShortcutPage((current) => {
+        const next = typeof updater === "function" ? updater(current) : updater;
+        if (!explicitDirection && next !== current) {
+          setPageDirection(next > current ? 1 : -1);
+        }
+        return next;
+      });
+    },
+    [setActiveShortcutPage]
+  );
+
   function moveShortcutPage(direction: 1 | -1) {
-    setActiveShortcutPage((current) => {
+    handlePageSelect((current) => {
       if (direction > 0) {
         return (current + 1) % pageCount;
       }
 
       return (current - 1 + pageCount) % pageCount;
-    });
+    }, direction);
   }
 
   function handleShortcutWheel(event: WheelEvent) {
@@ -139,9 +159,24 @@ export function ShortcutGridWidget({
     wheelLockUntilRef.current = now + 420;
   }
 
+  function handleShortcutKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (isCanvasEditMode || hasOverlayOpen || pageCount <= 1 || isTextEntryControl(event.target)) {
+      return;
+    }
+
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      moveShortcutPage(1);
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      moveShortcutPage(-1);
+    }
+  }
+
   return (
     <div
       className={`shortcut-grid-widget widget-surface${settings.showPageDots && pageCount > 1 ? "" : " no-page-dots"}`}
+      onKeyDown={handleShortcutKeyDown}
       ref={widgetElementRef}
       style={layoutStyle}
     >
@@ -154,10 +189,12 @@ export function ShortcutGridWidget({
         onClearOutgoingDrag={onClearOutgoingDrag}
         onEditShortcut={onEditShortcut}
         onSetActiveFolderId={onSetActiveFolderId}
-        onSetActiveShortcutPage={setActiveShortcutPage}
+        onSetActiveShortcutPage={handlePageSelect}
         openInNewTab={settings.openInNewTab}
+        pageAnimation={settings.pageAnimation}
         pageCapacity={pageCapacity}
         pageCount={pageCount}
+        pageDirection={pageDirection}
         showLabels={settings.showLabels}
         showPageDots={settings.showPageDots}
         tabState={tabState}

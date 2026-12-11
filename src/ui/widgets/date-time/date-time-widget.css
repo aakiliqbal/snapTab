@@ -19,7 +19,7 @@
 
 .date-time-digital strong {
   display: inline-block;
-  color: #ffffff;
+  color: var(--theme-text, #ffffff);
   font-size: clamp(36px, min(20cqw, 46cqh), 116px);
   font-weight: 950;
   letter-spacing: -0.06em;
@@ -75,11 +75,26 @@
 }
 
 .date-time-percentage strong {
-  color: #ffffff;
+  color: var(--theme-text, #ffffff);
   font-size: clamp(42px, min(22cqw, 48cqh), 124px);
   font-weight: 950;
   letter-spacing: -0.08em;
   line-height: 0.92;
+}
+
+.date-time-progress-track {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.14));
+}
+
+.date-time-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 300ms var(--ui-ease-out);
 }
 
 .date-time-percentage span {
@@ -108,8 +123,8 @@
   place-items: center;
   overflow: hidden;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
+  box-shadow: inset 0 1px 0 var(--theme-border, rgba(255, 255, 255, 0.12));
   font-size: clamp(22px, min(14cqw, 38cqh), 82px);
   font-variant-numeric: tabular-nums;
   font-weight: 950;

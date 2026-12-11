@@ -25,14 +25,28 @@ export function useNativeDragOverlayPointer(
       setDragOverlay(null);
     };
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDragOverlay(null);
+      }
+    };
+
     window.addEventListener("dragover", handleMove);
     window.addEventListener("dragend", handleEnd);
     window.addEventListener("drop", handleEnd);
+    window.addEventListener("mouseup", handleEnd);
+    window.addEventListener("pointerdown", handleEnd);
+    window.addEventListener("blur", handleEnd);
+    window.addEventListener("keydown", handleKeyDown);
 
     return () => {
       window.removeEventListener("dragover", handleMove);
       window.removeEventListener("dragend", handleEnd);
       window.removeEventListener("drop", handleEnd);
+      window.removeEventListener("mouseup", handleEnd);
+      window.removeEventListener("pointerdown", handleEnd);
+      window.removeEventListener("blur", handleEnd);
+      window.removeEventListener("keydown", handleKeyDown);
     };
   }, [isDragging, setDragOverlay]);
 }

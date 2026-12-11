@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import type { CanvasGrid, WidgetId, WidgetPlacement } from "../../domain/canvas";
+import { Move, SlidersHorizontal } from "lucide-react";
+import {
+  MIN_WIDGET_SPAN,
+  snapValueToStep,
+  type CanvasGrid,
+  type GridSnapStep,
+  type WidgetId,
+  type WidgetPlacement
+} from "../../domain/canvas";
 
 type CanvasMetrics = CanvasGrid & {
   cellWidth: number;
@@ -10,13 +18,19 @@ type WidgetFrameProps = {
   children: ReactNode;
   editMode: boolean;
   enabled: boolean;
+  isSelected?: boolean;
   label: string;
   metrics: CanvasMetrics;
+  onFinePosition?: (widgetId: WidgetId) => void;
+  onInteractionChange?: (interaction: { widgetId: WidgetId; placement: WidgetPlacement; step: GridSnapStep } | null) => void;
   onMove: (placement: WidgetPlacement) => void;
   onResize: (placement: WidgetPlacement) => void;
+  onSelect?: (widgetId: WidgetId) => void;
   placement: WidgetPlacement;
   resizeAxis?: "both" | "horizontal";
+  onConfigureWidget?: (widgetId: WidgetId, position: { x: number; y: number }) => void;
   onWidgetContextMenu?: (widgetId: WidgetId, event: React.MouseEvent<HTMLElement>) => void;
+  snapStep?: GridSnapStep;
   widgetId: WidgetId;
 };
 
@@ -25,13 +39,19 @@ export function WidgetFrame({
   children,
   editMode,
   enabled,
+  isSelected = false,
   label,
   metrics,
+  onConfigureWidget,
+  onFinePosition,
+  onInteractionChange,
   onMove,
   onResize,
+  onSelect,
   onWidgetContextMenu,
   placement,
   resizeAxis = "both",
+  snapStep = 1,
   widgetId
 }: WidgetFrameProps) {
   const [displayPlacement, setDisplayPlacement] = useState(placement);
@@ -42,8 +62,10 @@ export function WidgetFrame({
   const { flushPersist, schedulePersist } = useDebouncedPlacementPersistence();
 
   useEffect(() => {
-    setDisplayPlacement(placement);
-  }, [placement]);
+    if (!isInteracting) {
+      setDisplayPlacement(placement);
+    }
+  }, [isInteracting, placement]);
 
   useEffect(() => {
     return () => {
@@ -71,17 +93,26 @@ export function WidgetFrame({
     const startX = event.clientX;
     const startY = event.clientY;
     const startPlacement = placement;
+    onSelect?.(widgetId);
     setIsInteracting(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
+    onInteractionChange?.({ widgetId, placement: startPlacement, step: event.altKey ? 0.25 : snapStep });
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     activePointerCleanupRef.current?.();
 
     function handlePointerMove(moveEvent: PointerEvent) {
-      const nextPlacement = clampDisplayPlacement({
+      const effectiveStep: GridSnapStep = moveEvent.altKey ? 0.25 : snapStep;
+      const nextPlacement = clampDisplayPlacement(
+        {
           ...startPlacement,
-          x: startPlacement.x + (moveEvent.clientX - startX) / metrics.cellWidth,
-          y: startPlacement.y + (moveEvent.clientY - startY) / metrics.cellHeight
-        }, metrics);
+          x: snapValueToStep(startPlacement.x + (moveEvent.clientX - startX) / metrics.cellWidth, effectiveStep),
+          y: snapValueToStep(startPlacement.y + (moveEvent.clientY - startY) / metrics.cellHeight, effectiveStep),
+          height: widgetId === "search" ? 1 : startPlacement.height
+        },
+        metrics,
+        effectiveStep
+      );
       setDisplayPlacement(nextPlacement);
+      onInteractionChange?.({ widgetId, placement: nextPlacement, step: effectiveStep });
       schedulePersist(nextPlacement, onMove);
     }
 
@@ -94,6 +125,7 @@ export function WidgetFrame({
     function handlePointerUp() {
       cleanupPointerListeners();
       setIsInteracting(false);
+      onInteractionChange?.(null);
       flushPersist(onMove);
     }
 
@@ -112,17 +144,23 @@ export function WidgetFrame({
     const startX = event.clientX;
     const startY = event.clientY;
     const startPlacement = placement;
+    onSelect?.(widgetId);
     setIsInteracting(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
+    onInteractionChange?.({ widgetId, placement: startPlacement, step: event.altKey ? 0.25 : snapStep });
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     activePointerCleanupRef.current?.();
 
     function handlePointerMove(moveEvent: PointerEvent) {
+      const effectiveStep: GridSnapStep = moveEvent.altKey ? 0.25 : snapStep;
       const nextPlacement = resizePlacement(startPlacement, direction, resizeAxis, {
-          dx: (moveEvent.clientX - startX) / metrics.cellWidth,
-          dy: (moveEvent.clientY - startY) / metrics.cellHeight,
-          metrics
-        });
+        dx: (moveEvent.clientX - startX) / metrics.cellWidth,
+        dy: (moveEvent.clientY - startY) / metrics.cellHeight,
+        metrics,
+        step: effectiveStep,
+        widgetId
+      });
       setDisplayPlacement(nextPlacement);
+      onInteractionChange?.({ widgetId, placement: nextPlacement, step: effectiveStep });
       schedulePersist(nextPlacement, onResize);
     }
 
@@ -135,6 +173,7 @@ export function WidgetFrame({
     function handlePointerUp() {
       cleanupPointerListeners();
       setIsInteracting(false);
+      onInteractionChange?.(null);
       flushPersist(onResize);
     }
 
@@ -146,13 +185,52 @@ export function WidgetFrame({
   return (
     <>
       <article
-        className={`widget-frame${editMode ? " editing" : ""}${enabled ? "" : " disabled"}`}
+        className={`widget-frame${editMode ? " editing" : ""}${isSelected && editMode ? " selected" : ""}${isInteracting ? " interacting" : ""}${enabled ? "" : " disabled"}`}
         data-widget-id={widgetId}
+        onClick={(event) => {
+          if (editMode) {
+            event.stopPropagation();
+          }
+        }}
         onContextMenu={(event) => onWidgetContextMenu?.(widgetId, event)}
         onPointerDown={startMove}
         style={style}
       >
-        {editMode ? <div className="widget-frame-label">{label}</div> : null}
+        {editMode ? (
+          <div className="widget-frame-bar">
+            <span className="widget-frame-label">{label}</span>
+            <div className="widget-frame-bar-actions">
+              <button
+                aria-label={`Fine position ${label}`}
+                aria-pressed={isSelected}
+                className={`widget-frame-configure${isSelected ? " active" : ""}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFinePosition?.(widgetId);
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+                type="button"
+              >
+                <Move size={12} strokeWidth={2.4} aria-hidden="true" />
+                <span>Fine tune</span>
+              </button>
+              <button
+                aria-label={`Configure ${label}`}
+                className="widget-frame-configure"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  onConfigureWidget?.(widgetId, { x: rect.left, y: rect.bottom + 8 });
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+                type="button"
+              >
+                <SlidersHorizontal size={12} strokeWidth={2.4} aria-hidden="true" />
+                <span>Options</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
         <div className="widget-frame-content" ref={contentRef}>{children}</div>
         {editMode
           ? getResizeDirections(resizeAxis).map((direction) => (
@@ -256,8 +334,9 @@ function resizePlacement(
   placement: WidgetPlacement,
   direction: ResizeDirection,
   resizeAxis: WidgetFrameProps["resizeAxis"],
-  options: { dx: number; dy: number; metrics: CanvasMetrics }
+  options: { dx: number; dy: number; metrics: CanvasMetrics; step: number; widgetId: WidgetId }
 ): WidgetPlacement {
+  const minSpan = Math.min(1, Math.max(MIN_WIDGET_SPAN, options.step));
   const changesWidthFromWest = direction.includes("w");
   const changesWidthFromEast = direction.includes("e");
   const changesHeightFromNorth = resizeAxis === "both" && direction.includes("n");
@@ -268,16 +347,16 @@ function resizePlacement(
   let bottom = placement.y + placement.height;
 
   if (changesWidthFromWest) {
-    left = Math.min(Math.max(0, left + options.dx), right - 1);
+    left = Math.min(Math.max(0, snapValueToStep(left + options.dx, options.step)), right - minSpan);
   }
   if (changesWidthFromEast) {
-    right = Math.max(Math.min(options.metrics.columns, right + options.dx), left + 1);
+    right = Math.max(Math.min(options.metrics.columns, snapValueToStep(right + options.dx, options.step)), left + minSpan);
   }
   if (changesHeightFromNorth) {
-    top = Math.min(Math.max(0, top + options.dy), bottom - 1);
+    top = Math.min(Math.max(0, snapValueToStep(top + options.dy, options.step)), bottom - minSpan);
   }
   if (changesHeightFromSouth) {
-    bottom = Math.max(Math.min(options.metrics.rows, bottom + options.dy), top + 1);
+    bottom = Math.max(Math.min(options.metrics.rows, snapValueToStep(bottom + options.dy, options.step)), top + minSpan);
   }
 
   return clampDisplayPlacement(
@@ -285,16 +364,18 @@ function resizePlacement(
       ...placement,
       x: left,
       y: top,
-      width: right - left,
-      height: bottom - top
+      width: Math.max(minSpan, snapValueToStep(right - left, options.step)),
+      height: options.widgetId === "search" ? 1 : Math.max(minSpan, snapValueToStep(bottom - top, options.step))
     },
-    options.metrics
+    options.metrics,
+    options.step
   );
 }
 
-function clampDisplayPlacement(placement: WidgetPlacement, metrics: CanvasMetrics): WidgetPlacement {
-  const width = Math.min(Math.max(1, placement.width), metrics.columns);
-  const height = Math.min(Math.max(1, placement.height), metrics.rows);
+function clampDisplayPlacement(placement: WidgetPlacement, metrics: CanvasMetrics, step = 1): WidgetPlacement {
+  const minSpan = Math.min(1, Math.max(MIN_WIDGET_SPAN, step));
+  const width = Math.min(Math.max(minSpan, placement.width), metrics.columns);
+  const height = Math.min(Math.max(minSpan, placement.height), metrics.rows);
 
   return {
     ...placement,

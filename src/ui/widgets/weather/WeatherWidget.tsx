@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   MapPin,
   Moon,
+  RefreshCw,
   Sun,
   Thermometer,
   Umbrella,
@@ -31,6 +32,7 @@ type WeatherStatus =
 
 export function WeatherWidget({ settings }: WeatherWidgetProps) {
   const [status, setStatus] = useState<WeatherStatus>({ type: "loading" });
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const surfaceStyle = getWeatherSurfaceStyle(settings);
 
   useEffect(() => {
@@ -48,7 +50,7 @@ export function WeatherWidget({ settings }: WeatherWidgetProps) {
       });
 
     return () => controller.abort();
-  }, [settings.latitude, settings.longitude, settings.units, settings.locationName, settings.refreshMinutes]);
+  }, [settings.latitude, settings.longitude, settings.units, settings.locationName, settings.refreshMinutes, refreshNonce]);
 
   if (status.type === "loading") {
     return (
@@ -63,9 +65,17 @@ export function WeatherWidget({ settings }: WeatherWidgetProps) {
     return (
       <section className="weather-widget widget-surface weather-widget-error" aria-label="Weather error" style={surfaceStyle}>
         <AlertTriangle aria-hidden="true" />
-        <div>
+        <div className="weather-error-body">
           <strong>Weather unavailable</strong>
           <span>{status.message}</span>
+          <button
+            className="weather-retry-button"
+            onClick={() => setRefreshNonce((current) => current + 1)}
+            type="button"
+          >
+            <RefreshCw size={12} aria-hidden="true" />
+            <span>Retry</span>
+          </button>
         </div>
       </section>
     );

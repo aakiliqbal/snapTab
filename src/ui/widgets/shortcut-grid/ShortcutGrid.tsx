@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useReducedMotion } from "motion/react";
-import { Pencil } from "lucide-react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import { brandIcons } from "../../../domain/brandIcons";
+import type { ShortcutPageAnimation } from "../../../domain/canvas";
 import type { DropAction } from "../../../domain/dropActions";
 import type { ResolvedTopLevelTile } from "../../../domain/tabOperations";
 import type { Shortcut, TabState } from "../../../domain/tabState";
@@ -10,7 +11,8 @@ import { openShortcutUrl } from "../../../infrastructure/openShortcutUrl";
 import type { DragSource } from "../../drag/dragModel";
 import { useMediaAssetUrl } from "../../media";
 import { ShortcutIcon } from "./shortcuts";
-import { getTilePagePosition, type ShortcutPageItem } from "./shortcutPageModel";
+import { type ShortcutPageItem } from "./shortcutPageModel";
+import { shortcutPageVariants, type PageTransitionCustom } from "./pageAnimations";
 import { useGridDragSession } from "./useGridDragSession";
 
 type ShortcutGridProps = {
@@ -21,10 +23,15 @@ type ShortcutGridProps = {
   outgoingDragSource: DragSource | null;
   onClearOutgoingDrag: () => void;
   onEditShortcut: (shortcut: Shortcut) => void;
-  onSetActiveFolderId: (folderId: string | null) => void;
-  onSetActiveShortcutPage: (pageIndex: number | ((current: number) => number)) => void;
+  onSetActiveFolderId: (
+    folderId: string | null,
+    originRect?: { left: number; top: number; width: number; height: number } | null
+  ) => void;
+  onSetActiveShortcutPage: (pageIndex: number | ((current: number) => number), direction?: 1 | -1) => void;
+  pageAnimation?: ShortcutPageAnimation;
   pageCapacity: number;
   pageCount: number;
+  pageDirection?: 1 | -1;
   showPageDots?: boolean;
   showLabels: boolean;
   openInNewTab: boolean;
@@ -42,15 +49,17 @@ export function ShortcutGrid({
   onEditShortcut,
   onSetActiveFolderId,
   onSetActiveShortcutPage,
+  pageAnimation = "slide",
   pageCapacity,
   pageCount,
+  pageDirection = 1,
   showPageDots = true,
   showLabels,
   openInNewTab,
   tabState,
   visibleShortcutPageItems
 }: ShortcutGridProps) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = Boolean(useReducedMotion());
   const dragSession = useGridDragSession({
     activeShortcutPageIndex,
     dispatchDropAction,
@@ -68,6 +77,51 @@ export function ShortcutGrid({
 
   const effectiveZone = confirmedZone ?? dropPosition;
   const hasDragSession = dragState !== null || outgoingDragSource !== null;
+  const pageTransitionCustom: PageTransitionCustom = useMemo(
+    () => ({
+      direction: pageDirection,
+      animation: pageAnimation,
+      instant: hasDragSession,
+      reducedMotion
+    }),
+    [hasDragSession, pageAnimation, pageDirection, reducedMotion]
+  );
+
+  const backgroundSourceTile: ResolvedTopLevelTile | null = useMemo(() => {
+    if (!dragState || dragState.sourcePageIndex === activeShortcutPageIndex) {
+      return null;
+    }
+
+    const colonIndex = dragState.sourceKey.indexOf(":");
+    const id = colonIndex >= 0 ? dragState.sourceKey.slice(colonIndex + 1) : dragState.sourceKey;
+    const tileRecord = tabState.tiles[id];
+    if (!tileRecord) {
+      return null;
+    }
+
+    if (tileRecord.kind === "shortcut") {
+      return { key: dragState.sourceKey, type: "shortcut", shortcut: tileRecord };
+    }
+
+    const children = tileRecord.childIds.flatMap((childId) => {
+      const child = tabState.tiles[childId];
+      return child?.kind === "shortcut" ? [child] : [];
+    });
+
+    return {
+      key: dragState.sourceKey,
+      type: "folder",
+      folder: { ...tileRecord, shortcuts: children }
+    };
+  }, [activeShortcutPageIndex, dragState, tabState.tiles]);
+
+  const pageIndicesToRender = useMemo(() => {
+    if (dragState && dragState.sourcePageIndex !== activeShortcutPageIndex && backgroundSourceTile) {
+      return [dragState.sourcePageIndex, activeShortcutPageIndex];
+    }
+
+    return [activeShortcutPageIndex];
+  }, [activeShortcutPageIndex, backgroundSourceTile, dragState]);
 
   return (
     <>
@@ -89,24 +143,41 @@ export function ShortcutGrid({
           />
         </>
       ) : null}
-      <section
-        className="quick-link-grid"
-        aria-label="Quick links"
-        key={`shortcut-page-${activeShortcutPageIndex}`}
-        ref={gridRef}
+      <div
+        className={`shortcut-grid-stage${pageAnimation === "cube" ? " is-perspective" : ""}`}
+        ref={gridRef as React.RefObject<HTMLDivElement>}
         onDragEnter={onGridDragEnter}
         onDragOver={onGridDragOver}
         onDrop={onGridDrop}
       >
-        {visibleShortcutPageItems.map((tile: ShortcutPageItem, index: number) => {
-          const shift = getTileShift(tile.key);
+        <AnimatePresence initial={false} mode="sync" custom={pageTransitionCustom}>
+          {pageIndicesToRender.map((pageIndex) => {
+            const isBackgroundSourcePage = Boolean(
+              dragState &&
+                dragState.sourcePageIndex !== activeShortcutPageIndex &&
+                pageIndex === dragState.sourcePageIndex
+            );
+            const itemsForLayer: ShortcutPageItem[] = isBackgroundSourcePage
+              ? backgroundSourceTile
+                ? [backgroundSourceTile]
+                : []
+              : visibleShortcutPageItems;
+
+            return (
+              <ShortcutPageLayer
+                custom={pageTransitionCustom}
+                isHiddenDragSource={isBackgroundSourcePage}
+                key={`shortcut-page-${pageIndex}`}
+              >
+                {itemsForLayer.map((tile: ShortcutPageItem, index: number) => {
+          const shift = isBackgroundSourcePage ? { x: 0, y: 0 } : getTileShift(tile.key);
           const tileShiftStyle = (shift.x !== 0 || shift.y !== 0) ? {
             transform: `translate(${shift.x}px, ${shift.y}px)`,
             transition: reducedMotion ? 'none' : 'transform 100ms ease-out'
           } : {};
 
           const isDragging = dragState?.sourceKey === tile.key;
-          const isDropTarget = dropTargetKey === tile.key;
+          const isDropTarget = !isBackgroundSourcePage && dropTargetKey === tile.key;
 
           let tileClassName = [
             "quick-link",
@@ -182,11 +253,27 @@ export function ShortcutGrid({
               onDragEnd={(e) => onTileDragEnd(e as unknown as React.DragEvent<HTMLElement>)}
               role="button"
               tabIndex={0}
-              onClick={() => onSetActiveFolderId(tile.folder.id)}
+              onClick={(event) => {
+                const iconEl = event.currentTarget.querySelector(".quick-link-icon") ?? event.currentTarget;
+                const rect = iconEl.getBoundingClientRect();
+                onSetActiveFolderId(tile.folder.id, {
+                  left: rect.left,
+                  top: rect.top,
+                  width: rect.width,
+                  height: rect.height
+                });
+              }}
               onKeyDown={(event: React.KeyboardEvent) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
-                  onSetActiveFolderId(tile.folder.id);
+                  const iconEl = event.currentTarget.querySelector(".quick-link-icon") ?? event.currentTarget;
+                  const rect = iconEl.getBoundingClientRect();
+                  onSetActiveFolderId(tile.folder.id, {
+                    left: rect.left,
+                    top: rect.top,
+                    width: rect.width,
+                    height: rect.height
+                  });
                 }
               }}
             >
@@ -194,20 +281,42 @@ export function ShortcutGrid({
             </div>
           );
         })}
-      </section>
+              </ShortcutPageLayer>
+            );
+          })}
+        </AnimatePresence>
+      </div>
       <nav className="shortcut-page-footer" aria-label="Shortcut pages">
         {showPageDots && pageCount > 1 ? (
-          <div className="shortcut-page-dots">
-            {Array.from({ length: pageCount }, (_, index) => (
-              <button
-                aria-label={`Go to shortcut page ${index + 1}`}
-                aria-current={index === activeShortcutPageIndex ? "page" : undefined}
-                className={index === activeShortcutPageIndex ? "active" : ""}
-                key={index}
-                onClick={() => onSetActiveShortcutPage(index)}
-                type="button"
-              />
-            ))}
+          <div className="shortcut-page-nav">
+            <button
+              aria-label="Previous shortcut page"
+              className="shortcut-page-arrow"
+              onClick={() => onSetActiveShortcutPage((current) => (current - 1 + pageCount) % pageCount, -1)}
+              type="button"
+            >
+              <ChevronLeft size={14} strokeWidth={2.5} aria-hidden="true" />
+            </button>
+            <div className="shortcut-page-dots">
+              {Array.from({ length: pageCount }, (_, index) => (
+                <button
+                  aria-label={`Go to shortcut page ${index + 1}`}
+                  aria-current={index === activeShortcutPageIndex ? "page" : undefined}
+                  className={index === activeShortcutPageIndex ? "active" : ""}
+                  key={index}
+                  onClick={() => onSetActiveShortcutPage(index)}
+                  type="button"
+                />
+              ))}
+            </div>
+            <button
+              aria-label="Next shortcut page"
+              className="shortcut-page-arrow"
+              onClick={() => onSetActiveShortcutPage((current) => (current + 1) % pageCount, 1)}
+              type="button"
+            >
+              <ChevronRight size={14} strokeWidth={2.5} aria-hidden="true" />
+            </button>
           </div>
         ) : null}
       </nav>
@@ -219,8 +328,8 @@ export function ShortcutGrid({
           style={{
             ...dragOverlayStyle,
             position: 'fixed',
-            left: dragSession.dragOverlay.x - 40,
-            top: dragSession.dragOverlay.y - 40,
+            left: dragSession.dragOverlay.x,
+            top: dragSession.dragOverlay.y,
             pointerEvents: 'none',
             zIndex: 9999,
           }}
@@ -282,4 +391,39 @@ function FolderPreviewChild({ shortcut }: { shortcut: Shortcut }) {
   }
 
   return shortcut.icon.label.slice(0, 1);
+}
+
+function ShortcutPageLayer({
+  children,
+  custom,
+  isHiddenDragSource = false
+}: {
+  children: ReactNode;
+  custom: PageTransitionCustom;
+  isHiddenDragSource?: boolean;
+}) {
+  const isPresent = useIsPresent();
+
+  return (
+    <motion.section
+      animate="animate"
+      aria-hidden={!isPresent || isHiddenDragSource || undefined}
+      aria-label="Quick links"
+      className="quick-link-grid"
+      custom={custom}
+      data-drag-source-layer={isHiddenDragSource ? "true" : undefined}
+      data-exiting={!isPresent ? "true" : undefined}
+      exit="exit"
+      initial="initial"
+      style={{
+        opacity: isHiddenDragSource ? 0 : undefined,
+        pointerEvents: !isPresent || isHiddenDragSource ? "none" : undefined,
+        zIndex: isHiddenDragSource ? -1 : undefined,
+        backfaceVisibility: custom.animation === "cube" ? "hidden" : undefined
+      }}
+      variants={shortcutPageVariants}
+    >
+      {children}
+    </motion.section>
+  );
 }

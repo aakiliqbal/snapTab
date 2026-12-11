@@ -1,6 +1,8 @@
-import type { FormEvent } from "react";
-import { Folder as FolderIcon } from "lucide-react";
+import { useRef, type FormEvent } from "react";
+import { Folder as FolderIcon, X } from "lucide-react";
+import { motion } from "motion/react";
 import { type FolderEditDraft } from "../../domain/drafts";
+import { useDialogFocus } from "./useDialogFocus";
 
 type FolderModalProps = {
   draft: FolderEditDraft;
@@ -11,22 +13,41 @@ type FolderModalProps = {
 };
 
 export function FolderModal({ draft, onChangeDraft, onClose, onDelete, onSave }: FolderModalProps) {
+  const modalRef = useRef<HTMLElement | null>(null);
+  useDialogFocus(modalRef);
+
   return (
-    <div
+    <motion.div
+      animate={{ opacity: 1 }}
       className="modal-backdrop"
-      role="presentation"
+      exit={{ opacity: 0 }}
+      initial={{ opacity: 0 }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
         }
       }}
+      role="presentation"
+      transition={{ duration: 0.16, ease: "easeOut" }}
     >
-      <section className="quick-link-modal" role="dialog" aria-modal="true" aria-labelledby="folder-title">
+      <motion.section
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        aria-labelledby="folder-title"
+        aria-modal="true"
+        className="quick-link-modal"
+        exit={{ opacity: 0, scale: 0.97, y: 8 }}
+        initial={{ opacity: 0, scale: 0.97, y: 12 }}
+        ref={modalRef}
+        role="dialog"
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+      >
         <div className="modal-header">
           <h1 id="folder-title">Edit folder</h1>
           <button className="modal-close" type="button" onClick={onClose} aria-label="Close">
             <span>Close</span>
-            <span aria-hidden="true">×</span>
+            <span className="modal-close-icon" aria-hidden="true">
+              <X size={13} strokeWidth={2.5} />
+            </span>
           </button>
         </div>
 
@@ -81,7 +102,7 @@ export function FolderModal({ draft, onChangeDraft, onClose, onDelete, onSave }:
             </button>
           </div>
         </form>
-      </section>
-    </div>
+      </motion.section>
+    </motion.div>
   );
 }

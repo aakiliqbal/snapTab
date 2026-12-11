@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { AlertCircle, BookmarkPlus, CheckCircle2 } from "lucide-react";
+import { MotionConfig, motion } from "motion/react";
 import { useShallow } from "zustand/react/shallow";
-import { findBrandIconRecommendations, type BrandIcon } from "../../domain/brandIcons";
 import { emptyShortcutDraft, type ShortcutDraft } from "../../domain/drafts";
-import { applyRecommendedIcon, createShortcutFromDraft, upsertShortcut } from "../../domain/tabOperations";
+import { createShortcutFromDraft, upsertShortcut } from "../../domain/tabOperations";
 import { awaitPendingStorageWrite } from "../../infrastructure/extensionStorage";
 import { removeImageBackground } from "../../infrastructure/imageProcessing";
 import { createImageAssetFromDataUrl } from "../../infrastructure/mediaAssets";
 import { deleteMediaAsset } from "../../infrastructure/mediaStore";
-import { fetchSiteIcon } from "../../infrastructure/siteIcons";
+import { fetchSiteIcon, SITE_ICON_OUTPUT_SIZE } from "../../infrastructure/siteIcons";
 import { useTabStore } from "../../stores/useTabStore";
 import { useHydrationStore } from "../../stores/useHydrationStore";
 import { getThemePreset, isThemeId, type ThemeId } from "../../domain/themes";
@@ -45,13 +46,8 @@ export function PopupApp() {
   const popupThemeId = usePopupThemeId(tabState.themeId);
   const theme = getThemePreset(popupThemeId);
   const { draft, message, setDraft, setMessage } = useCurrentTabShortcutDraft();
-  const iconRecommendations = useMemo(() => findBrandIconRecommendations(draft.title, draft.url), [draft.title, draft.url]);
 
   usePopupBodyClass();
-
-  function chooseRecommendedIcon(icon: BrandIcon) {
-    setDraft((currentDraft) => applyRecommendedIcon(currentDraft, icon));
-  }
 
   async function saveShortcut(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -103,25 +99,44 @@ export function PopupApp() {
   }
 
   return (
-    <main className="popup-root" data-theme={theme.id} style={theme.tokens as CSSProperties}>
-      <section className="quick-link-modal popup-panel" aria-labelledby="popup-title">
-        <div className="modal-header">
-          <div>
-            <h1 id="popup-title">Add current site</h1>
-            <p>{hydrationError ?? message}</p>
+    <MotionConfig reducedMotion="user">
+      <main className="popup-root" data-theme={theme.id} style={theme.tokens as CSSProperties}>
+        <motion.section
+          animate={{ opacity: 1, y: 0 }}
+          aria-labelledby="popup-title"
+          className="quick-link-modal popup-panel"
+          initial={{ opacity: 0, y: 6 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="modal-header popup-header">
+            <div className="popup-header-copy">
+              <span className="popup-header-badge" aria-hidden="true">
+                {hydrationError ? (
+                  <AlertCircle size={17} strokeWidth={2.2} />
+                ) : message === "Saved to SnapTab." ? (
+                  <CheckCircle2 size={17} strokeWidth={2.2} />
+                ) : (
+                  <BookmarkPlus size={17} strokeWidth={2.2} />
+                )}
+              </span>
+              <div>
+                <h1 id="popup-title">Add current site</h1>
+                <p className={hydrationError ? "popup-status-error" : message === "Saved to SnapTab." ? "popup-status-success" : undefined}>
+                  {hydrationError ?? message}
+                </p>
+              </div>
+            </div>
           </div>
-        </div>
-        <ShortcutForm
-          draft={draft}
-          iconRecommendations={iconRecommendations}
-          onApplyRecommendedIcon={chooseRecommendedIcon}
-          onCancel={() => window.close()}
-          onChangeDraft={setDraft}
-          onSave={saveShortcut}
-          saveLabel={hydrationError ? "Unavailable" : hasHydrated ? "Add" : "Loading..."}
-        />
-      </section>
-    </main>
+          <ShortcutForm
+            draft={draft}
+            onCancel={() => window.close()}
+            onChangeDraft={setDraft}
+            onSave={saveShortcut}
+            saveLabel={hydrationError ? "Unavailable" : hasHydrated ? "Add" : "Loading..."}
+          />
+        </motion.section>
+      </main>
+    </MotionConfig>
   );
 }
 
@@ -187,27 +202,29 @@ function useCurrentTabShortcutDraft() {
 
     /**
      * Replaces the tab's small favicon with a high-resolution icon from
-     * icon.horse. The original favicon stays until the bigger picture is
-     * ready, and anything the user changes in the meantime wins.
+     * icon.horse (or Google's 256px fallback). The original favicon stays until
+     * the bigger picture is ready, and anything the user changes in the
+     * meantime wins.
      */
     async function fetchHighResolutionIcon(url: string, favIconUrl: string | null) {
       try {
-        setMessage("Finding a high-resolution icon...");
+        setMessage("Fetching website icon...");
         const fetched = await fetchSiteIcon(url);
 
-        // Google's fallback cannot be read into a canvas, so keep the tab favicon.
-        if (!isMounted || !fetched.editable) {
-          if (isMounted) {
-            setMessage("Review and save this site to SnapTab.");
-          }
+        if (!isMounted) {
           return;
         }
 
         let imageDataUrl = fetched.dataUrl;
-        try {
-          imageDataUrl = await removeImageBackground(imageDataUrl, 512);
-        } catch {
-          // Keep the fetched icon as-is when its pixels cannot be read back.
+        if (fetched.editable) {
+          try {
+            imageDataUrl = await removeImageBackground(imageDataUrl, 1024, {
+              tightenSquare: true,
+              outputSize: SITE_ICON_OUTPUT_SIZE
+            });
+          } catch {
+            // Keep the fetched 512px icon as-is when pixels cannot be read back.
+          }
         }
         if (!isMounted) {
           return;
@@ -221,7 +238,7 @@ function useCurrentTabShortcutDraft() {
 
           return { ...currentDraft, iconImageDataUrl: imageDataUrl, iconMediaId: null, brandIconId: null };
         });
-        setMessage("Using the website's high-resolution icon.");
+        setMessage("Website icon loaded.");
       } catch {
         // The tab's own favicon stays in place.
         if (isMounted) {

@@ -48,6 +48,12 @@ function ClockView({
       <div className="date-time-percentage" aria-label={`${percent}% of today complete`}>
         <strong style={{ color: settings.hourColor }}>{percent}%</strong>
         <span><span style={{ color: settings.minuteColor }}>day</span> <span style={{ color: settings.secondColor }}>complete</span></span>
+        <div className="date-time-progress-track" aria-hidden="true">
+          <div
+            className="date-time-progress-fill"
+            style={{ width: `${percent}%`, background: settings.hourColor }}
+          />
+        </div>
       </div>
     );
   }
@@ -212,6 +218,6 @@ function getDateTimeSurfaceStyle(settings: DateTimeWidgetSettings) {
   return {
     ...getWidgetSurfaceStyle(settings),
     "--widget-padding": "clamp(14px, 8%, 22px)",
-    "--widget-radius": "26px"
+    "--widget-radius": "24px"
   } as CSSProperties;
 }

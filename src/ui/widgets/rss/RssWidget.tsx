@@ -25,16 +25,19 @@ type RssStatus =
 export function RssWidget({ settings }: RssWidgetProps) {
   const [status, setStatus] = useState<RssStatus>(() => (settings.feeds.length === 0 ? { type: "empty" } : { type: "loading" }));
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const forceRefreshRef = useRef(false);
   const surfaceStyle = getRssSurfaceStyle(settings);
 
   function refreshFeeds() {
     forceRefreshRef.current = true;
+    setIsRefreshing(true);
     setRefreshNonce((current) => current + 1);
   }
 
   useEffect(() => {
     if (settings.feeds.length === 0) {
+      setIsRefreshing(false);
       setStatus({ type: "empty" });
       return;
     }
@@ -42,9 +45,10 @@ export function RssWidget({ settings }: RssWidgetProps) {
     const controller = new AbortController();
     const forceRefresh = forceRefreshRef.current;
     forceRefreshRef.current = false;
-    setStatus({ type: "loading" });
+    setStatus((current) => (current.type === "ready" && forceRefresh ? current : { type: "loading" }));
     fetchRssItems(settings, controller.signal, { forceRefresh })
       .then((result) => {
+        setIsRefreshing(false);
         if (result.items.length === 0 && result.failures.length > 0) {
           setStatus({ type: "error", failures: result.failures });
           return;
@@ -57,6 +61,7 @@ export function RssWidget({ settings }: RssWidgetProps) {
           return;
         }
 
+        setIsRefreshing(false);
         setStatus({
           type: "error",
           failures: [{ feedId: "rss", title: "Snap Feed", message: error instanceof Error ? error.message : "Snap Feed unavailable." }]
@@ -114,23 +119,39 @@ export function RssWidget({ settings }: RssWidgetProps) {
     );
   }
 
-  return <RssItemsView failures={status.failures} items={status.items} onRefresh={refreshFeeds} settings={settings} surfaceStyle={surfaceStyle} />;
+  return (
+    <RssItemsView
+      failures={status.failures}
+      isRefreshing={isRefreshing}
+      items={status.items}
+      onRefresh={refreshFeeds}
+      settings={settings}
+      surfaceStyle={surfaceStyle}
+    />
+  );
 }
 
 function RssItemsView({
   failures,
+  isRefreshing,
   items,
   onRefresh,
   settings,
   surfaceStyle
 }: {
   failures: RssFeedFailure[];
+  isRefreshing: boolean;
   items: RssItem[];
   onRefresh: () => void;
   settings: RssWidgetSettings;
   surfaceStyle: CSSProperties;
 }) {
   const mode = settings.displayMode;
+  const refreshLabel = isRefreshing
+    ? "Refreshing"
+    : failures.length > 0
+      ? `Retry (${failures.length})`
+      : "Refresh";
 
   return (
     <section className={`rss-widget widget-surface rss-widget-${mode}`} aria-label="Snap Feed" style={surfaceStyle}>
@@ -138,11 +159,17 @@ function RssItemsView({
         <span className="rss-widget-icon" aria-hidden="true"><Rss /></span>
         <div className="rss-widget-title">
           <strong>Snap Feed</strong>
-          <span>{settings.feedMode === "selected" ? getSelectedFeedTitle(settings) : `${settings.feeds.length} feeds`}</span>
+          <span>{settings.feedMode === "selected" ? getSelectedFeedTitle(settings) : `${settings.feeds.length} ${settings.feeds.length === 1 ? "feed" : "feeds"}`}</span>
         </div>
-        <button className="rss-refresh-button" onClick={onRefresh} type="button">
-          <RefreshCw aria-hidden="true" />
-          <span>{failures.length} failed</span>
+        <button
+          aria-label={refreshLabel}
+          className="rss-refresh-button"
+          disabled={isRefreshing}
+          onClick={onRefresh}
+          type="button"
+        >
+          <RefreshCw aria-hidden="true" className={isRefreshing ? "rss-spin" : undefined} />
+          <span>{refreshLabel}</span>
         </button>
       </header>
 

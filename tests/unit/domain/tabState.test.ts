@@ -246,6 +246,46 @@ describe("normalizeTabState", () => {
     expect(normalized.canvas.widgets.search.settings.searchVertical).toBe("web");
   });
 
+  it("preserves valid Shortcut Grid pageAnimation settings and falls back on invalid ones", () => {
+    const valid = normalizeTabState({
+      ...defaultTabState,
+      canvas: {
+        ...defaultTabState.canvas,
+        widgets: {
+          ...defaultTabState.canvas.widgets,
+          shortcutGrid: {
+            ...defaultTabState.canvas.widgets.shortcutGrid,
+            settings: {
+              ...defaultTabState.canvas.widgets.shortcutGrid.settings,
+              pageAnimation: "cube"
+            }
+          }
+        }
+      }
+    });
+
+    expect(valid.canvas.widgets.shortcutGrid.settings.pageAnimation).toBe("cube");
+
+    const invalid = normalizeTabState({
+      ...defaultTabState,
+      canvas: {
+        ...defaultTabState.canvas,
+        widgets: {
+          ...defaultTabState.canvas.widgets,
+          shortcutGrid: {
+            ...defaultTabState.canvas.widgets.shortcutGrid,
+            settings: {
+              ...defaultTabState.canvas.widgets.shortcutGrid.settings,
+              pageAnimation: "spin-360" as unknown as typeof defaultTabState.canvas.widgets.shortcutGrid.settings.pageAnimation
+            }
+          }
+        }
+      }
+    });
+
+    expect(invalid.canvas.widgets.shortcutGrid.settings.pageAnimation).toBe("slide");
+  });
+
   it("backfills Weather Widget defaults for persisted Canvas state without weather", () => {
     const { weather: _weather, ...widgetsWithoutWeather } = defaultTabState.canvas.widgets;
     const normalized = normalizeTabState({
@@ -401,6 +441,41 @@ describe("buildSearchUrl", () => {
     expect(buildSearchUrl("duckduckgo", "maps", "coffee near me")).toBe(
       "https://duckduckgo.com/?iaxm=maps&ia=maps&q=coffee%20near%20me"
     );
+  });
+
+  it("preserves 0.25 and 0.5 sub-cell widget coordinates and dimensions", () => {
+    const normalized = normalizeTabState({
+      ...defaultTabState,
+      canvas: {
+        ...defaultTabState.canvas,
+        widgets: {
+          ...defaultTabState.canvas.widgets,
+          weather: {
+            ...defaultTabState.canvas.widgets.weather,
+            placement: { x: 2.25, y: 14.5, width: 0.75, height: 0.5, zIndex: 8 }
+          },
+          search: {
+            ...defaultTabState.canvas.widgets.search,
+            placement: { x: 10.25, y: 2.5, width: 11.75, height: 1.5, zIndex: 10 }
+          }
+        }
+      }
+    });
+
+    expect(normalized.canvas.widgets.weather.placement).toEqual({
+      x: 2.25,
+      y: 14.5,
+      width: 0.75,
+      height: 0.5,
+      zIndex: 8
+    });
+    expect(normalized.canvas.widgets.search.placement).toEqual({
+      x: 10.25,
+      y: 2.5,
+      width: 11.75,
+      height: 1,
+      zIndex: 10
+    });
   });
 });
 
