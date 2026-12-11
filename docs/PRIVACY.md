@@ -1,30 +1,27 @@
 # Privacy Policy for SnapTab
 
-**Last updated:** July 2026
+**Last updated:** December 11, 2026
 
 SnapTab is a local-first Chrome extension that replaces the new tab page with a customizable workspace. This privacy policy explains how the extension handles data.
 
-## Data Collection
+## Data SnapTab Uses and Stores
 
-**SnapTab does not collect, store, or transmit any personal data.** There are no analytics, no telemetry, no tracking scripts, and no third-party data services embedded in the extension.
+SnapTab stores your saved shortcut titles and URLs, folders, settings, weather locations, and feed subscriptions on your device in Chrome's local extension storage (`chrome.storage.local`). It also caches weather and feed results locally. Wallpaper images, videos, and custom shortcut images can be stored in IndexedDB on your device. Image editing takes place in your browser.
 
-All user data — shortcuts, settings, wallpaper images, RSS subscriptions, and widget configuration — is stored exclusively in `chrome.storage.local` on your local device. This data never leaves your browser.
+When you open the SnapTab toolbar popup, Chrome gives it temporary access to the active tab's title, URL, and available favicon. SnapTab uses them to fill in the shortcut form and saves the shortcut when you choose **Add**.
 
 ## Network Requests
 
-SnapTab makes only the following network requests:
-
-1. **Weather data** — When you configure the Weather Widget, SnapTab fetches forecast data from [Open-Meteo](https://open-meteo.com/), a free and open-source weather API. The request includes the latitude and longitude you configured. No personal identifiers are sent.
-
-2. **RSS/Atom feeds** — When you add feed subscriptions to the Snap Feed Widget, SnapTab fetches those feeds directly from the URLs you provide. This is identical to visiting those URLs in your browser. SnapTab has no control over what data those third-party servers may collect.
-
-3. **Favicons** — SnapTab may load favicon images for search providers, saved shortcuts, or feeds from the relevant website or from Google's favicon service. These requests are used only to display icons in the local new tab page.
-
-No analytics, telemetry, tracking, backend account, or sync-service requests are made.
+- **Website icons.** Opening the toolbar popup can automatically send the active website's hostname to icon.horse to look up a higher-resolution icon before you save. Choosing **Use website icon** in the shortcut editor sends the entered website's hostname to icon.horse and may load a fallback from Google's favicon service. These lookups use the hostname alone. SnapTab may also display a favicon supplied by the active website or a search provider.
+- **Search.** When you submit a search, Chrome opens the selected search provider with your query.
+- **Weather.** SnapTab sends a place name you enter to Open-Meteo to look up its coordinates. Forecast requests use the coordinates of the configured location. [Open-Meteo](https://open-meteo.com/)
+- **RSS and Atom feeds.** Snap Feed requests the feed URLs you add when it checks or refreshes them. It may also load article thumbnails from servers referenced by the feed or send the feed hostname to Google's favicon service to display an icon.
 
 ## Data Sharing
 
-SnapTab does not share, sell, or transmit any user data to third parties. Because all data stays in `chrome.storage.local` on your device, SnapTab cannot access your data — it has no servers to receive it.
+SnapTab uses these requests to provide the features described above. The services receive standard connection information such as your IP address and handle requests according to their own policies.
+
+SnapTab has no account service, cloud sync, analytics, or telemetry. SnapTab does not sell your data or use it for advertising.
 
 ## Permissions
 
@@ -32,26 +29,24 @@ SnapTab requests the following Chrome permissions:
 
 | Permission | Purpose |
 |------------|---------|
-| `storage` | Store your shortcuts, settings, and configuration locally. |
-| `activeTab` | Temporarily read the current tab's title and URL when you use the toolbar popup to save a shortcut. Only used when you click the extension icon. |
-| Host permissions (optional) | Fetch RSS/Atom feeds from URLs you explicitly subscribe to. SnapTab requests access only when needed for a feed domain, and the permission is used only for RSS/Atom fetches. |
+| `storage` | Store shortcuts, settings, subscriptions, and cached results locally. |
+| `unlimitedStorage` | Provide local storage capacity for media such as video wallpapers and custom shortcut images. |
+| `activeTab` | Temporarily read the active tab's title, URL, and available favicon when you open the toolbar popup. |
+| Optional HTTP and HTTPS host access | With your approval, fetch RSS or Atom feeds from the hosts you add. SnapTab requests access for the specific hosts needed. |
 
 ## Data Retention and Deletion
 
-All data is stored locally in `chrome.storage.local`. You can:
-- **Export** your data at any time via the JSON Backup feature in Settings.
-- **Delete** all data by uninstalling the extension from `chrome://extensions/`.
+- **Export.** Settings lets you export a JSON backup with your settings, shortcuts, feed subscriptions, and available wallpaper and icon images. The JSON backup excludes video wallpapers. Snap Feed also lets you export your subscriptions as an OPML file.
+- **Delete.** You can remove individual shortcuts and feeds or reset the wallpaper from within SnapTab. Uninstalling SnapTab from `chrome://extensions/` removes the extension's local storage. Backup files you saved separately stay where you saved them. External services manage any records they keep under their own policies.
 
-There is no server-side data to delete.
+## Source Code
 
-## Open Source
-
-SnapTab is open source. The full source code is available on GitHub for independent audit. Anyone can verify that no data collection exists.
+SnapTab's source code is publicly available. [GitHub repository](https://github.com/aakiliqbal/snapTab)
 
 ## Contact
 
-For questions about this privacy policy or the extension, open an issue on the GitHub repository.
+For questions about this privacy policy or the extension, open an issue on GitHub. [SnapTab issues](https://github.com/aakiliqbal/snapTab/issues)
 
 ## Changes to This Policy
 
-If this policy changes, the "Last updated" date at the top will reflect the revision. Since SnapTab has no server-side component, policy changes relate to the extension's declared behavior, not to changes in server-side data handling.
+The date at the top shows when this policy was last revised.
