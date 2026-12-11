@@ -78,6 +78,24 @@ test("global widget translucency applies to all widgets and allows later individ
       widgets.rss?.settings.visual.backgroundOpacity
     ];
   })).toEqual([72, 45, 45]);
+
+  const searchBox = page.locator(".search-box");
+  const shortcutGrid = page.locator(".shortcut-grid-widget");
+  await expect(searchBox).toHaveCSS("background-color", "rgba(255, 255, 255, 0.45)");
+  await page.locator('[data-widget-id="search"]').dispatchEvent("contextmenu", { bubbles: true, cancelable: true });
+  const searchTranslucence = page.getByLabel("Translucence");
+  await expect(searchTranslucence).toHaveValue("45");
+  await searchTranslucence.press("End");
+  await expect(searchBox).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(shortcutGrid).toHaveCSS("--widget-bg-opacity", "0.72");
+
+  await page.reload();
+  await expect(searchBox).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await page.getByRole("button", { name: "Open settings menu" }).click();
+  await expect(slider).toHaveValue("45");
+  await slider.press("ArrowRight");
+  await expect(searchBox).toHaveCSS("background-color", "rgba(255, 255, 255, 0.46)");
+  await expect(shortcutGrid).toHaveCSS("--widget-bg-opacity", "0.46");
 });
 
 test("search bar has no shadow", async ({ page }) => {
