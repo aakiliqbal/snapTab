@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { emptyShortcutDraft, getShortcutIconForegroundColor, type ShortcutDraft } from "../../../src/domain/drafts";
 import { createShortcutFromDraft, deleteFolderFromState, deleteShortcutFromState } from "../../../src/domain/tabOperations";
 import type { TabState } from "../../../src/domain/tabState";
-import type { ShortcutDraft } from "../../../src/domain/drafts";
 
 describe("tabOperations", () => {
   it("promotes the remaining child when deleting a shortcut from a two-child folder", () => {
@@ -67,6 +67,13 @@ describe("tabOperations", () => {
       imageMediaId: "icon-media",
       brandIconId: null
     });
+  });
+
+  it("defaults new shortcut drafts to a white icon background with dark contrast ink", () => {
+    expect(emptyShortcutDraft.iconBackground).toBe("#ffffff");
+    expect(getShortcutIconForegroundColor("#ffffff")).toBe("#0f172a");
+    expect(getShortcutIconForegroundColor("#2d8cff")).toBe("#ffffff");
+    expect(getShortcutIconForegroundColor("transparent")).toBeUndefined();
   });
 });
 

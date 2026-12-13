@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Crop, Globe, Type, Upload } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import type { ShortcutDraft } from "../../domain/drafts";
+import {
+  DEFAULT_SHORTCUT_ICON_BACKGROUND,
+  getShortcutIconForegroundColor,
+  type ShortcutDraft
+} from "../../domain/drafts";
 import { iconStudioSourceConstraints, readImageFileAsDataUrl } from "../../infrastructure/fileData";
 import { isRemoteImageSource, removeImageBackground } from "../../infrastructure/imageProcessing";
 import { fetchSiteIcon, SITE_ICON_OUTPUT_SIZE, siteDomainFromInput } from "../../infrastructure/siteIcons";
@@ -227,7 +231,10 @@ export function ShortcutForm({
         <div className="icon-preview-card">
           <span
             className={`quick-link-icon ${iconPreviewUrl ? "image-icon" : ""}`}
-            style={{ backgroundColor: draft.iconBackground }}
+            style={{
+              backgroundColor: draft.iconBackground,
+              color: getShortcutIconForegroundColor(draft.iconBackground)
+            }}
             aria-hidden="true"
           >
             {iconPreviewUrl ? (
@@ -266,7 +273,7 @@ export function ShortcutForm({
             <input
               className="color-input"
               type="color"
-              value={draft.iconBackground === "transparent" ? "#2563eb" : draft.iconBackground}
+              value={draft.iconBackground === "transparent" ? DEFAULT_SHORTCUT_ICON_BACKGROUND : draft.iconBackground}
               onChange={(event) => onChangeDraft({ ...draft, iconBackground: event.target.value })}
             />
           </label>

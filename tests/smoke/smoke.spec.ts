@@ -573,6 +573,9 @@ test("toolbar popup shell renders add shortcut form", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Add current site" })).toBeVisible();
   await expect(page.getByLabel("Title")).toHaveValue("Example site");
   await expect(page.getByLabel("URL")).toHaveValue("https://example.com");
+  await expect(page.getByLabel("Icon color")).toHaveValue("#ffffff");
+  await expect(page.locator(".icon-preview-card .quick-link-icon")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(page.locator(".icon-preview-card .quick-link-icon")).toHaveCSS("color", "rgb(15, 23, 42)");
   await expect(page.getByRole("button", { name: "Add" })).toBeVisible();
 });
 

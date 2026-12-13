@@ -143,7 +143,7 @@
 .quick-link-icon svg {
   width: 52%;
   height: 52%;
-  fill: var(--theme-tile-text, #ffffff);
+  fill: currentColor;
 }
 
 .quick-link-icon.image-icon {
