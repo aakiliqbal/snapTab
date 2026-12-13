@@ -229,7 +229,7 @@ Load the built extension from `dist/` through `chrome://extensions/` with Develo
 
 Release automation lives in `.github/workflows/release.yml`.
 
-The workflow is manual-only, must run from `main`, installs with `npm ci`, auto-selects the next unused patch version from `package.json`, syncs `package.json`, `package-lock.json`, and `public/manifest.json`, builds `dist/`, zips it, creates a `vX.Y.Z` GitHub release, and generates release notes from commit subjects since the previous tag.
+The workflow is manual-only, must run from `main`, installs with `npm ci`, auto-selects the next unused patch version from `package.json`, syncs `package.json`, `package-lock.json`, and `public/manifest.json`, builds `dist/`, packages `snaptab-vX.Y.Z.zip` and `snaptab-vX.Y.Z.crx` (signed using the `CRX_PRIVATE_KEY` repository secret when configured, or an ephemeral key otherwise), creates a `vX.Y.Z` GitHub release, and generates release notes from commit subjects since the previous tag.
 
 ### Chrome Web Store Submission
 

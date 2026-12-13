@@ -9,3 +9,5 @@ references/
 .DS_Store
 *.log
 *.zip
+*.crx
+*.pem

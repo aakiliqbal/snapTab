@@ -149,4 +149,4 @@ Releases are manual. When you intentionally want a new version:
 1. Merge the release-ready changes to `main`.
 2. Run the `Release` workflow from GitHub Actions on `main`.
 
-The workflow checks out `main`, auto-advances the release version if the current tag already exists, syncs `package.json` and `public/manifest.json` for the build, generates release notes from commits since the previous tag, and attaches a zipped `dist/` package to the release.
+The workflow checks out `main`, auto-advances the release version if the current tag already exists, syncs `package.json`, `package-lock.json`, and `public/manifest.json` for the build, generates release notes from commits since the previous tag, and attaches both zipped (`snaptab-vX.Y.Z.zip`) and CRX3 (`snaptab-vX.Y.Z.crx`) packages from `dist/` to the release.

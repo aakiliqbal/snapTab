@@ -76,9 +76,30 @@ jobs:
         run: npm run build
 
       - name: Package extension
+        env:
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
         run: |
-          cd dist
-          zip -r ../snaptab-${{ steps.version.outputs.tag }}.zip .
+          KEY_PATH="$RUNNER_TEMP/snaptab.pem"
+          trap 'rm -f "$KEY_PATH"' EXIT
+
+          (
+            cd dist
+            zip -r ../snaptab-${{ steps.version.outputs.tag }}.zip .
+          )
+
+          if [ -n "$CRX_PRIVATE_KEY" ]; then
+            printf '%s\n' "$CRX_PRIVATE_KEY" > "$KEY_PATH"
+            chmod 600 "$KEY_PATH"
+          else
+            echo "::warning::CRX_PRIVATE_KEY secret is not set; generating a temporary signing key for this CRX. Configure CRX_PRIVATE_KEY in repository secrets to keep a stable extension ID across releases."
+          fi
+
+          npx crx3 dist \
+            --crxPath "snaptab-${{ steps.version.outputs.tag }}.crx" \
+            --keyPath "$KEY_PATH"
+
+          test -s "snaptab-${{ steps.version.outputs.tag }}.zip"
+          test -s "snaptab-${{ steps.version.outputs.tag }}.crx"
 
       - name: Generate changelog
         id: changelog
@@ -105,4 +126,6 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: SnapTab ${{ steps.version.outputs.tag }}
           body_path: RELEASE_NOTES.md
-          files: snaptab-${{ steps.version.outputs.tag }}.zip
+          files: |
+            snaptab-${{ steps.version.outputs.tag }}.zip
+            snaptab-${{ steps.version.outputs.tag }}.crx
