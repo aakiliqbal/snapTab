@@ -167,4 +167,23 @@ describe("materializeBackupState", () => {
     expect(result.missingAssets).toBe(1);
     expect(result.state.wallpaper.type).toBe("none");
   });
+
+  it("preserves remote URL video wallpapers in backups without skipping", async () => {
+    const state: TabState = {
+      ...defaultTabState,
+      wallpaper: {
+        ...defaultTabState.wallpaper,
+        type: "video",
+        value: "https://example.com/loop.mp4",
+        mediaId: null
+      }
+    };
+
+    const result = await materializeBackupState(state);
+
+    expect(result.skippedVideo).toBe(false);
+    expect(result.state.wallpaper.type).toBe("video");
+    expect(result.state.wallpaper.value).toBe("https://example.com/loop.mp4");
+    expect(getMediaAsset).not.toHaveBeenCalled();
+  });
 });

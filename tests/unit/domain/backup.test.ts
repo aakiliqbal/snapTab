@@ -2,14 +2,29 @@ import { describe, expect, it } from "vitest";
 import {
   describeBackupReplacement,
   getBackupImportErrorMessage,
-  parseTabStateBackup
+  parseTabStateBackup,
+  parseTabStateBackupBundle
 } from "../../../src/domain/backup";
+import { defaultWidgetVisualSettings } from "../../../src/domain/canvas";
 import { defaultTabState } from "../../../src/domain/tabState";
 
 describe("parseTabStateBackup", () => {
-  it("normalizes v2 backups missing optional media settings", () => {
+  it("migrates v2 backups cleanly to v3 while preserving external widgets", () => {
     const backup = {
       ...defaultTabState,
+      schemaVersion: 2,
+      canvas: {
+        ...defaultTabState.canvas,
+        widgets: {
+          ...defaultTabState.canvas.widgets,
+          weather: {
+            type: "weather",
+            enabled: true,
+            placement: { x: 0, y: 15, width: 7, height: 4, zIndex: 8 },
+            settings: { locationName: "Paris", visual: { ...defaultWidgetVisualSettings } }
+          }
+        }
+      },
       wallpaper: {
         type: "dataUrl",
         value: "data:image/png;base64,abc"
@@ -18,101 +33,43 @@ describe("parseTabStateBackup", () => {
 
     const parsed = parseTabStateBackup(backup);
 
-    expect(parsed.schemaVersion).toBe(2);
-    expect(parsed.wallpaper.dim).toBe(40);
+    expect(parsed.schemaVersion).toBe(3);
+    expect(parsed.wallpaper.dim).toBe(defaultTabState.wallpaper.dim);
     expect(parsed.wallpaper.blur).toBe(0);
-    expect(parsed.pages[0].tileIds).toContain("docs");
+    expect(parsed.canvas.widgets.weather.settings.locationName).toBe("Paris");
+    expect(parsed.installedWidgets.weather.pendingSync).toBe(true);
   });
 
   it("rejects v1 backups with a legacy schema error", () => {
-    const backup = {
-      schemaVersion: 1,
-      searchProvider: defaultTabState.searchProvider,
-      layout: defaultTabState.layout,
-      wallpaper: defaultTabState.wallpaper,
-      quickLinks: [
-        {
-          kind: "shortcut",
-          id: "docs",
-          title: "Docs",
-          url: "https://docs.google.com",
-          icon: {
-            type: "fallback",
-            label: "D",
-            background: "#4285f4"
-          }
-        }
-      ],
-      folders: [
-        {
-          id: "work-folder",
-          title: "Work",
-          icon: {
-            type: "fallback",
-            label: "W",
-            background: "#64748b"
-          },
-          quickLinks: [
-            {
-              id: "work-notion",
-              title: "Notion",
-              url: "https://notion.so",
-              icon: {
-                type: "fallback",
-                label: "N",
-                background: "#111827"
-              }
-            }
-          ]
-        }
-      ]
-    };
-
-    expect(() => parseTabStateBackup(backup)).toThrow("Legacy backup schema");
+    expect(() => parseTabStateBackup({ schemaVersion: 1 })).toThrow("Legacy backup schema");
   });
 
-  it("keeps media payload references in portable backup state", () => {
-    const shortcut = defaultTabState.tiles.docs;
-    if (shortcut.kind !== "shortcut") {
-      throw new Error("Expected docs to be a shortcut");
-    }
-
-    const backup = {
+  it("accepts v3 backups and preserves media references, repos, and widgetData", () => {
+    const bundle = parseTabStateBackupBundle({
       ...defaultTabState,
-      wallpaper: {
-        ...defaultTabState.wallpaper,
-        type: "dataUrl" as const,
-        value: "data:image/gif;base64,R0lGODlhAQABAPAAAAAAAAAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==",
-        mediaId: "wallpaper-id"
-      },
-      tiles: {
-        ...defaultTabState.tiles,
-        docs: {
-          ...shortcut,
-          icon: {
-            ...shortcut.icon,
-            type: "image" as const,
-            imageDataUrl: "data:image/gif;base64,R0lGODlhAQABAPAAAAAAAAAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==",
-            imageMediaId: "icon-id"
-          }
-        }
+      widgetData: {
+        weather: { "weather:51.507:-0.128:celsius": { temperature: 18 } },
+        "bad id!": { ignored: true }
       }
-    };
-
-    const parsed = parseTabStateBackup(backup);
-
-    expect(parsed.wallpaper.mediaId).toBe("wallpaper-id");
-    expect(parsed.tiles.docs.kind === "shortcut" ? parsed.tiles.docs.icon.imageMediaId : null).toBe("icon-id");
+    });
+    expect(bundle.state.schemaVersion).toBe(3);
+    expect(bundle.state.widgetRepos.length).toBeGreaterThanOrEqual(1);
+    expect(bundle.widgetData).toEqual({
+      weather: { "weather:51.507:-0.128:celsius": { temperature: 18 } }
+    });
   });
 
   it("rejects invalid shapes", () => {
     expect(() => parseTabStateBackup(null)).toThrow("Unsupported backup schema");
-    expect(() => parseTabStateBackup({ schemaVersion: 2 })).toThrow("Invalid backup shape");
+    expect(() => parseTabStateBackup({ schemaVersion: 3 })).toThrow("Invalid backup shape");
   });
 
-  it("describes what the import will replace", () => {
-    expect(describeBackupReplacement(defaultTabState)).toContain("shortcuts");
-    expect(describeBackupReplacement(defaultTabState)).toContain("folder");
+  it("describes shortcuts, folders, widgets, and repos in replacement prompt", () => {
+    const description = describeBackupReplacement(defaultTabState);
+    expect(description).toContain("shortcuts");
+    expect(description).toContain("folder");
+    expect(description).toContain("widget");
+    expect(description).toContain("repo");
   });
 
   it("maps backup import errors to user-friendly messages", () => {

@@ -51,6 +51,7 @@ export function ShortcutGridWidget({
   topLevelTiles,
   widgetPlacement
 }: ShortcutGridWidgetProps) {
+  const [carouselWheelRef] = useState(() => ({ current: null as ((delta: number) => void) | null }));
   const wheelDeltaRef = useRef(0);
   const wheelLockUntilRef = useRef(0);
   const widgetElementRef = useRef<HTMLDivElement | null>(null);
@@ -144,12 +145,18 @@ export function ShortcutGridWidget({
     }
 
     event.preventDefault();
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (settings.pageAnimation !== "none" && carouselWheelRef.current) {
+      carouselWheelRef.current(delta);
+      return;
+    }
+
     const now = Date.now();
     if (now < wheelLockUntilRef.current) {
       return;
     }
 
-    wheelDeltaRef.current += event.deltaY;
+    wheelDeltaRef.current += delta;
     if (Math.abs(wheelDeltaRef.current) < 90) {
       return;
     }
@@ -182,9 +189,11 @@ export function ShortcutGridWidget({
     >
       <ShortcutGrid
         activeShortcutPageIndex={activeShortcutPageIndex}
+        cylinderWheelHandlerRef={carouselWheelRef}
         dragOverlayStyle={dragOverlayStyle}
         dispatchDropAction={dispatchDropAction}
         gridRef={gridRef}
+        isCanvasEditMode={isCanvasEditMode}
         outgoingDragSource={isCanvasEditMode ? null : outgoingDragSource}
         onClearOutgoingDrag={onClearOutgoingDrag}
         onEditShortcut={onEditShortcut}
@@ -198,6 +207,7 @@ export function ShortcutGridWidget({
         showLabels={settings.showLabels}
         showPageDots={settings.showPageDots}
         tabState={tabState}
+        topLevelTiles={topLevelTiles}
         visibleShortcutPageItems={visibleShortcutPageItems}
       />
     </div>

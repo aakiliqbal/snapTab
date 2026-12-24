@@ -3,6 +3,7 @@ import { Grid3X3 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import {
   centerWidgetPlacement,
+  deriveDefaultWidgetPlacementForConstraints,
   deriveDefaultWidgetPlacements,
   doesPlacementOverlap,
   findNearestFreePlacement,
@@ -16,20 +17,20 @@ import {
   type WidgetNudgeDirection,
   type WidgetPlacement
 } from "../../domain/canvas";
-
-const GRID_STEP_OPTIONS: readonly GridSnapStep[] = [1, 0.5, 0.25];
 import type { TabState } from "../../domain/tabState";
 import type { DragSource } from "../drag/dragModel";
 import { WidgetContextMenu, type ContextMenuState } from "../widgets/WidgetContextMenu";
 import { WidgetFrame } from "../widgets/WidgetFrame";
 import {
   renderWidget,
-  widgetDefinitionByType,
-  widgetDefinitions,
-  type CanvasWidgetController
+  resolveInstalledWidgetDefinitions,
+  type CanvasWidgetController,
+  type RegisteredWidgetDefinition
 } from "../widgets/widgetRegistry";
 import { CanvasSurface, type CanvasDropPreview } from "./CanvasSurface";
 import { FinePositionPanel } from "./FinePositionPanel";
+
+const GRID_STEP_OPTIONS: readonly GridSnapStep[] = [1, 0.5, 0.25];
 
 type CanvasMetrics = ReturnType<typeof import("./useCanvasMetrics").useCanvasMetrics>;
 
@@ -58,7 +59,6 @@ export function CanvasWidgetHost({
   setQuery,
   tabState
 }: CanvasWidgetHostProps) {
-  // Canvas owns Widget mounting and placement wiring so App stays focused on New Tab Surface overlays.
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [selectedWidgetId, setSelectedWidgetId] = useState<WidgetId | null>(null);
   const [gridStep, setGridStep] = useState<GridSnapStep>(0.5);
@@ -68,23 +68,31 @@ export function CanvasWidgetHost({
     step: GridSnapStep;
   } | null>(null);
 
+  const definitions = useMemo(
+    () => resolveInstalledWidgetDefinitions(tabState.installedWidgets),
+    [tabState.installedWidgets]
+  );
+
+  const definitionByType = useMemo<Record<string, RegisteredWidgetDefinition>>(
+    () => Object.fromEntries(definitions.map((definition) => [definition.type, definition])),
+    [definitions]
+  );
+
   const resolvedWidgets = useMemo<CanvasWidgets>(() => {
-    function resolveEntry<K extends WidgetId>(type: K): CanvasWidgets[K] {
-      const widget = tabState.canvas.widgets[type];
-      return {
+    const next: Record<string, CanvasWidgets[string]> = {};
+    for (const definition of definitions) {
+      const widget = tabState.canvas.widgets[definition.type];
+      if (!widget) {
+        continue;
+      }
+      next[definition.type] = {
         ...widget,
-        placement: resolveResponsiveDefaultWidgetPlacement(type, widget.placement, canvasMetrics)
+        placement: resolveResponsiveDefaultWidgetPlacement(definition.type, widget.placement, canvasMetrics)
       };
     }
 
-    return {
-      search: resolveEntry("search"),
-      shortcutGrid: resolveEntry("shortcutGrid"),
-      weather: resolveEntry("weather"),
-      dateTime: resolveEntry("dateTime"),
-      rss: resolveEntry("rss")
-    };
-  }, [canvasMetrics, tabState.canvas.widgets]);
+    return next as CanvasWidgets;
+  }, [canvasMetrics, definitions, tabState.canvas.widgets]);
 
   useEffect(() => {
     if (!isCanvasEditMode) {
@@ -93,6 +101,12 @@ export function CanvasWidgetHost({
       setActiveInteraction(null);
     }
   }, [isCanvasEditMode]);
+
+  useEffect(() => {
+    if (selectedWidgetId && !definitionByType[selectedWidgetId]) {
+      setSelectedWidgetId(null);
+    }
+  }, [definitionByType, selectedWidgetId]);
 
   useEffect(() => {
     if (!canvasMenuTrigger || !isCanvasEditMode) {
@@ -123,6 +137,11 @@ export function CanvasWidgetHost({
     }
 
     const activeWidgetId = selectedWidgetId;
+    const activeDefinition = definitionByType[activeWidgetId];
+    const activeWidget = resolvedWidgets[activeWidgetId];
+    if (!activeDefinition || !activeWidget) {
+      return;
+    }
 
     function handleKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
@@ -154,21 +173,21 @@ export function CanvasWidgetHost({
 
       event.preventDefault();
       const step = event.shiftKey ? 0.25 : gridStep;
-      const currentPlacement = resolvedWidgets[activeWidgetId].placement;
       const nextPlacement = nudgeWidgetPlacement(
-        currentPlacement,
+        activeWidget.placement,
         direction,
         step,
         canvasMetrics,
         resolvedWidgets,
-        activeWidgetId
+        activeWidgetId,
+        activeDefinition.constraints
       );
       controller.updateWidgetPlacement(activeWidgetId, nextPlacement, canvasMetrics);
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [canvasMetrics, contextMenu, controller, gridStep, isCanvasEditMode, resolvedWidgets, selectedWidgetId]);
+  }, [canvasMetrics, contextMenu, controller, definitionByType, gridStep, isCanvasEditMode, resolvedWidgets, selectedWidgetId]);
 
   function openCanvasContextMenu(event: MouseEvent<HTMLElement>) {
     if (!isCanvasEditMode || event.target !== event.currentTarget) {
@@ -190,7 +209,17 @@ export function CanvasWidgetHost({
   }
 
   function resetWidgetPlacement(widgetId: WidgetId) {
-    const preferred = deriveDefaultWidgetPlacements(canvasMetrics)[widgetId];
+    const def = definitionByType[widgetId];
+    const defaults = deriveDefaultWidgetPlacements(canvasMetrics);
+    const preferred =
+      widgetId === "search"
+        ? defaults.search
+        : widgetId === "shortcutGrid"
+          ? defaults.shortcutGrid
+          : def
+            ? deriveDefaultWidgetPlacementForConstraints(canvasMetrics, def.constraints)
+            : { x: 0, y: 0, width: 6, height: 4, zIndex: 8 };
+
     const resolved = !doesPlacementOverlap(preferred, resolvedWidgets, widgetId)
       ? preferred
       : findNearestFreePlacement(preferred, canvasMetrics, resolvedWidgets, widgetId);
@@ -214,7 +243,7 @@ export function CanvasWidgetHost({
       }
     : null;
 
-  const selectedDefinition = selectedWidgetId ? widgetDefinitionByType[selectedWidgetId] : null;
+  const selectedDefinition = selectedWidgetId ? definitionByType[selectedWidgetId] : null;
   const selectedWidget = selectedWidgetId ? resolvedWidgets[selectedWidgetId] : null;
 
   function openFinePosition(targetWidgetId: WidgetId, toggle = false) {
@@ -237,13 +266,17 @@ export function CanvasWidgetHost({
         onCanvasBackgroundClick={() => setSelectedWidgetId(null)}
         onCanvasContextMenu={openCanvasContextMenu}
       >
-        {widgetDefinitions.map((definition) => {
+        {definitions.map((definition) => {
           const resolvedWidget = resolvedWidgets[definition.type];
+          if (!resolvedWidget) {
+            return null;
+          }
 
           return (
             <WidgetFrame
               editMode={isCanvasEditMode}
               enabled={resolvedWidget.enabled}
+              fixedHeight={definition.fixedHeight}
               isSelected={selectedWidgetId === definition.type}
               key={definition.type}
               label={definition.label}
@@ -266,6 +299,8 @@ export function CanvasWidgetHost({
                 canvasMetrics,
                 controller,
                 isCanvasEditMode,
+                onOpenSettings: (targetId) =>
+                  setContextMenu({ type: "widget", widgetId: targetId, x: window.innerWidth / 2 - 140, y: 120 }),
                 outgoingDragSource,
                 query,
                 setOutgoingDragSource,
@@ -331,7 +366,8 @@ export function CanvasWidgetHost({
                   stepOverride ?? gridStep,
                   canvasMetrics,
                   resolvedWidgets,
-                  selectedWidgetId
+                  selectedWidgetId,
+                  selectedDefinition.constraints
                 ),
                 canvasMetrics
               )
@@ -351,7 +387,8 @@ export function CanvasWidgetHost({
                   canvasMetrics,
                   resolvedWidgets,
                   selectedWidgetId,
-                  selectedDefinition.resizeAxis
+                  selectedDefinition.resizeAxis,
+                  selectedDefinition.constraints
                 ),
                 canvasMetrics
               )
@@ -377,7 +414,7 @@ export function CanvasWidgetHost({
             }}
             setWidgetEnabled={(widgetId, enabled) => controller.setWidgetEnabled(widgetId, enabled, canvasMetrics)}
             tabState={tabState}
-            widgetDefinitionByType={widgetDefinitionByType}
+            widgetDefinitionByType={definitionByType}
           />
         ) : null}
       </AnimatePresence>

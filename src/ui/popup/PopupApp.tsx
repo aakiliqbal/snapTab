@@ -36,7 +36,9 @@ export function PopupApp() {
         themeId: state.themeId,
         tiles: state.tiles,
         wallpaper: state.wallpaper,
-        widgetOpacity: state.widgetOpacity
+        widgetOpacity: state.widgetOpacity,
+        widgetRepos: state.widgetRepos,
+        installedWidgets: state.installedWidgets
       })
     )
   );

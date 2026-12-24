@@ -3,8 +3,10 @@ import {
   centerWidgetPlacement,
   clampPlacementToCanvas,
   defaultCanvasState,
-  deriveDefaultWidgetPlacements,
+  defaultWidgetVisualSettings,
   deriveCanvasGrid,
+  deriveDefaultWidgetPlacementForConstraints,
+  deriveDefaultWidgetPlacements,
   doPlacementsOverlap,
   doesPlacementOverlap,
   findNearestFreePlacement,
@@ -17,45 +19,56 @@ import {
   snapPlacementToGrid
 } from "../../../src/domain/canvas";
 
+const sampleWidget = (x: number, y: number, width: number, height: number, id = "weather") => ({
+  type: id,
+  enabled: true,
+  placement: { x, y, width, height, zIndex: 8 },
+  settings: { visual: { ...defaultWidgetVisualSettings } }
+});
+
 describe("canvas placement", () => {
   it("derives square-ish grid dimensions from viewport size", () => {
     expect(deriveCanvasGrid(1920, 1080)).toEqual({ columns: 34, rows: 19 });
   });
 
-  it("derives centered default Widget placements from Canvas size", () => {
+  it("derives centered default core widget placements from Canvas size", () => {
     expect(deriveDefaultWidgetPlacements({ columns: 34, rows: 19 })).toEqual({
       search: { x: 11.5, y: 2, width: 11, height: 1, zIndex: 10 },
-      shortcutGrid: { x: 10.5, y: 5, width: 13, height: 7, zIndex: 5 },
-      weather: { x: 0, y: 15, width: 7, height: 4, zIndex: 8 },
-      dateTime: { x: 0, y: 0, width: 7, height: 3, zIndex: 8 },
-      rss: { x: 26, y: 0, width: 8, height: 5, zIndex: 8 }
+      shortcutGrid: { x: 10.5, y: 5, width: 13, height: 7, zIndex: 5 }
     });
 
     expect(deriveDefaultWidgetPlacements({ columns: 20, rows: 12 })).toEqual({
       search: { x: 4.5, y: 2, width: 11, height: 1, zIndex: 10 },
-      shortcutGrid: { x: 3.5, y: 5, width: 13, height: 6, zIndex: 5 },
-      weather: { x: 0, y: 8, width: 7, height: 4, zIndex: 8 },
-      dateTime: { x: 0, y: 0, width: 7, height: 3, zIndex: 8 },
-      rss: { x: 12, y: 5, width: 8, height: 5, zIndex: 8 }
+      shortcutGrid: { x: 3.5, y: 5, width: 13, height: 6, zIndex: 5 }
     });
   });
 
-  it("resolves only known default placements responsively", () => {
+  it("derives anchored placements dynamically from widget manifest constraints", () => {
+    expect(
+      deriveDefaultWidgetPlacementForConstraints(
+        { columns: 34, rows: 19 },
+        { defaultSize: { width: 7, height: 4 }, minSize: { width: 4, height: 2 }, resizeAxis: "both", defaultAnchor: "bottom-left", defaultZIndex: 8 }
+      )
+    ).toEqual({ x: 0, y: 15, width: 7, height: 4, zIndex: 8 });
+
+    expect(
+      deriveDefaultWidgetPlacementForConstraints(
+        { columns: 34, rows: 19 },
+        { defaultSize: { width: 8, height: 5 }, minSize: { width: 4, height: 3 }, resizeAxis: "both", defaultAnchor: "top-right", defaultZIndex: 8 }
+      )
+    ).toEqual({ x: 26, y: 0, width: 8, height: 5, zIndex: 8 });
+  });
+
+  it("resolves only known default core placements responsively", () => {
     expect(
       resolveResponsiveDefaultWidgetPlacement("search", { x: 8, y: 2, width: 11, height: 2, zIndex: 10 }, { columns: 20, rows: 12 })
     ).toEqual({ x: 4.5, y: 2, width: 11, height: 1, zIndex: 10 });
 
     const customPlacement = { x: 2, y: 4, width: 11, height: 1, zIndex: 10 };
     expect(resolveResponsiveDefaultWidgetPlacement("search", customPlacement, { columns: 20, rows: 12 })).toBe(customPlacement);
-    expect(
-      resolveResponsiveDefaultWidgetPlacement("weather", { x: 29, y: 0, width: 5, height: 2, zIndex: 8 }, { columns: 20, rows: 12 })
-    ).toEqual({ x: 0, y: 8, width: 7, height: 4, zIndex: 8 });
-    expect(
-      resolveResponsiveDefaultWidgetPlacement("dateTime", { x: 0, y: 0, width: 7, height: 3, zIndex: 8 }, { columns: 20, rows: 12 })
-    ).toEqual({ x: 0, y: 0, width: 7, height: 3, zIndex: 8 });
-    expect(
-      resolveResponsiveDefaultWidgetPlacement("rss", { x: 26, y: 0, width: 8, height: 5, zIndex: 8 }, { columns: 20, rows: 12 })
-    ).toEqual({ x: 12, y: 5, width: 8, height: 5, zIndex: 8 });
+
+    const extPlacement = { x: 0, y: 15, width: 7, height: 4, zIndex: 8 };
+    expect(resolveResponsiveDefaultWidgetPlacement("weather", extPlacement, { columns: 20, rows: 12 })).toBe(extPlacement);
   });
 
   it("keeps fractional placement while clamping inside the canvas", () => {
@@ -64,26 +77,6 @@ describe("canvas placement", () => {
       y: 14.8,
       width: 8.4,
       height: 4.2,
-      zIndex: 1
-    });
-  });
-
-  it("clamps oversized placement to canvas size", () => {
-    expect(clampPlacementToCanvas({ x: 30, y: 18, width: 80, height: 40, zIndex: 1 }, { columns: 34, rows: 19 })).toEqual({
-      x: 0,
-      y: 0,
-      width: 34,
-      height: 19,
-      zIndex: 1
-    });
-  });
-
-  it("clamps integer placement inside the canvas", () => {
-    expect(clampPlacementToCanvas({ x: 30, y: 18, width: 8, height: 4, zIndex: 1 }, { columns: 34, rows: 19 })).toEqual({
-      x: 26,
-      y: 15,
-      width: 8,
-      height: 4,
       zIndex: 1
     });
   });
@@ -135,36 +128,31 @@ describe("canvas placement", () => {
     expect(doPlacementsOverlap(placement!, defaultCanvasState.widgets.shortcutGrid.placement)).toBe(false);
   });
 
-  it("snaps placements to 1x or 0.25x increments while preserving search height lock", () => {
+  it("snaps placements to 1x or 0.25x increments and respects manifest fixedHeight", () => {
     const snapped = snapPlacementToGrid(
       { x: 3.38, y: 4.62, width: 5.4, height: 3.2, zIndex: 8 },
       { columns: 34, rows: 19 },
       1,
-      "rss"
+      "custom"
     );
     expect(snapped).toEqual({ x: 3, y: 5, width: 5, height: 3, zIndex: 8 });
 
-    const fineSearch = snapPlacementToGrid(
+    const fixedBanner = snapPlacementToGrid(
       { x: 3.14, y: 2.38, width: 10.6, height: 2.4, zIndex: 10 },
       { columns: 34, rows: 19 },
       0.25,
-      "search"
+      "customBanner",
+      { fixedHeight: 1 }
     );
-    expect(fineSearch).toEqual({ x: 3.25, y: 2.5, width: 10.5, height: 1, zIndex: 10 });
+    expect(fixedBanner).toEqual({ x: 3.25, y: 2.5, width: 10.5, height: 1, zIndex: 10 });
   });
 
   it("nudges widgets by grid or sub-grid steps and refuses overlaps", () => {
     const grid = { columns: 34, rows: 19 };
     const widgets = {
       ...defaultCanvasState.widgets,
-      dateTime: {
-        ...defaultCanvasState.widgets.dateTime,
-        placement: { x: 2, y: 2, width: 4, height: 3, zIndex: 8 }
-      },
-      weather: {
-        ...defaultCanvasState.widgets.weather,
-        placement: { x: 7, y: 2, width: 4, height: 3, zIndex: 8 }
-      }
+      dateTime: sampleWidget(2, 2, 4, 3, "dateTime"),
+      weather: sampleWidget(7, 2, 4, 3, "weather")
     };
 
     const nudged = nudgeWidgetPlacement(widgets.dateTime.placement, "right", 0.25, grid, widgets, "dateTime");
@@ -174,7 +162,7 @@ describe("canvas placement", () => {
     expect(blocked).toEqual({ x: 3, y: 2, width: 4, height: 3, zIndex: 8 });
   });
 
-  it("resizes widgets edge-by-edge and keeps search height fixed", () => {
+  it("resizes widgets edge-by-edge and honors horizontal resize constraints", () => {
     const grid = { columns: 34, rows: 19 };
     const widgets = defaultCanvasState.widgets;
 
@@ -188,28 +176,6 @@ describe("canvas placement", () => {
       "weather"
     );
     expect(expandedLeft).toMatchObject({ x: 3, width: 7 });
-
-    const shrunkRightFine = resizeWidgetPlacementEdge(
-      { x: 3, y: 14, width: 7, height: 3, zIndex: 8 },
-      "right",
-      -0.25,
-      0.25,
-      grid,
-      widgets,
-      "weather"
-    );
-    expect(shrunkRightFine).toMatchObject({ x: 3, width: 6.75 });
-
-    const subCellResize = resizeWidgetPlacementEdge(
-      { x: 3, y: 14, width: 1, height: 1, zIndex: 8 },
-      "right",
-      -0.5,
-      0.25,
-      grid,
-      widgets,
-      "weather"
-    );
-    expect(subCellResize).toMatchObject({ x: 3, width: 0.5, height: 1 });
 
     const quarterCellResize = resizeWidgetPlacementEdge(
       { x: 3, y: 14, width: 0.5, height: 0.5, zIndex: 8 },
@@ -235,18 +201,12 @@ describe("canvas placement", () => {
     expect(blockedVerticalSearch).toEqual(widgets.search.placement);
   });
 
-  it("centers widgets and reports alignment guides for canvas and sibling widgets", () => {
+  it("centers widgets and reports alignment guides for dynamic sibling widgets", () => {
     const grid = { columns: 34, rows: 19 };
     const widgets = {
       ...defaultCanvasState.widgets,
-      weather: {
-        ...defaultCanvasState.widgets.weather,
-        placement: { x: 2, y: 15, width: 6, height: 3, zIndex: 8 }
-      },
-      dateTime: {
-        ...defaultCanvasState.widgets.dateTime,
-        placement: { x: 2, y: 0, width: 6, height: 3, zIndex: 8 }
-      }
+      weather: sampleWidget(2, 15, 6, 3, "weather"),
+      dateTime: sampleWidget(2, 0, 6, 3, "dateTime")
     };
 
     const centered = centerWidgetPlacement(

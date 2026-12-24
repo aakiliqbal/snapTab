@@ -4,6 +4,4 @@
 @import "./search/search-widget.css";
 @import "./shortcut-grid/shortcut-grid-widget.css";
 @import "./shortcut-grid/shortcuts/shortcut-tiles.css";
-@import "./weather/weather-widget.css";
-@import "./date-time/date-time-widget.css";
-@import "./rss/rss-widget.css";
+@import "./declarative/declarative-widget.css";

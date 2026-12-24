@@ -5,16 +5,18 @@ import { type FolderEditDraft, type ShortcutDraft } from "../../domain/drafts";
 import {
   describeBackupReplacement,
   getBackupImportErrorMessage,
-  parseTabStateBackup
+  parseTabStateBackupBundle
 } from "../../domain/backup";
 import {
   searchProviders,
   type Folder,
+  type LiveWallpaperConfig,
   type Shortcut,
   type SearchProviderId,
   type TabState
 } from "../../domain/tabState";
 import type { ThemeId } from "../../domain/themes";
+import { getLiveBackgroundMeta, type LiveBackgroundId } from "../wallpaper/liveBackgrounds";
 import {
   createShortcutFromDraft,
   deleteFolderFromState,
@@ -29,16 +31,15 @@ import {
 import { applyDropAction, type DropAction } from "../../domain/dropActions";
 import {
   type CanvasGrid,
-  type DateTimeWidgetSettings,
-  type RssWidgetSettings,
   type SearchWidgetSettings,
   type ShortcutGridWidgetSettings,
-  type WeatherWidgetSettings,
   type WidgetId,
   type WidgetPlacement,
+  deriveDefaultWidgetPlacementForConstraints,
   findNearestFreePlacement,
   resolveWidgetPlacement
 } from "../../domain/canvas";
+import { buildDefaultWidgetSettings, type WidgetManifest } from "../../domain/widgetContract";
 import { readImageFileAsDataUrl, wallpaperImageConstraints } from "../../infrastructure/fileData";
 import { awaitPendingStorageWrite } from "../../infrastructure/extensionStorage";
 import {
@@ -50,6 +51,7 @@ import {
   wallpaperAssetInput
 } from "../../infrastructure/mediaAssets";
 import { deleteMediaAsset } from "../../infrastructure/mediaStore";
+import { clearWidgetDataStore, exportWidgetDataMap, importWidgetDataMap } from "../../infrastructure/widgetDataStore";
 import { useTabStore } from "../../stores/useTabStore";
 import { useHydrationStore } from "../../stores/useHydrationStore";
 
@@ -58,6 +60,7 @@ export function useNewTabController() {
     useShallow(
       (state): TabState => ({
         canvas: state.canvas,
+        installedWidgets: state.installedWidgets,
         layout: state.layout,
         pages: state.pages,
         schemaVersion: state.schemaVersion,
@@ -65,7 +68,8 @@ export function useNewTabController() {
         themeId: state.themeId,
         tiles: state.tiles,
         wallpaper: state.wallpaper,
-        widgetOpacity: state.widgetOpacity
+        widgetOpacity: state.widgetOpacity,
+        widgetRepos: state.widgetRepos
       })
     )
   );
@@ -75,6 +79,14 @@ export function useNewTabController() {
   const setSearchProvider = useTabStore((state) => state.setSearchProvider);
   const setTheme = useTabStore((state) => state.setTheme);
   const setWallpaper = useTabStore((state) => state.setWallpaper);
+  const installWidgetInStore = useTabStore((state) => state.installWidget);
+  const uninstallWidgetInStore = useTabStore((state) => state.uninstallWidget);
+  const resetWidgetDataInState = useTabStore((state) => state.resetWidgetDataInState);
+  const updateWidgetSettingInStore = useTabStore((state) => state.updateWidgetSetting);
+  const updateWidgetSettingsInStore = useTabStore((state) => state.updateWidgetSettings);
+  const setWidgetPlacementInStore = useTabStore((state) => state.setWidgetPlacement);
+  const setWidgetEnabledInStore = useTabStore((state) => state.setWidgetEnabledState);
+
   const [shortcutDraft, setShortcutDraft] = useState<ShortcutDraft | null>(null);
   const [folderDraft, setFolderDraft] = useState<FolderEditDraft | null>(null);
   const [activeFolderId, setActiveFolderIdState] = useState<string | null>(null);
@@ -92,7 +104,9 @@ export function useNewTabController() {
     setActiveFolderIdState(folderId);
     setActiveFolderOriginRect(folderId ? (originRect ?? null) : null);
   }
+
   const [isSettingsDrawerOpen, setIsSettingsDrawerOpen] = useState(false);
+  const [isWidgetStoreOpen, setIsWidgetStoreOpen] = useState(false);
   const [wallpaperMessage, setWallpaperMessage] = useState<string | null>(null);
   const [shortcutIconMessage, setShortcutIconMessage] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -129,8 +143,6 @@ export function useNewTabController() {
           await awaitPendingStorageWrite();
         }
       } catch (error) {
-        // Inline media still renders through the legacy fallback, so a failed
-        // migration should not block the new-tab page.
         console.error("SnapTab could not move saved media into local asset storage.", error);
       }
     })();
@@ -147,6 +159,7 @@ export function useNewTabController() {
       }
 
       setIsSettingsDrawerOpen(false);
+      setIsWidgetStoreOpen(false);
       setShortcutDraft(null);
       setFolderDraft(null);
       setActiveFolderId(null);
@@ -161,14 +174,15 @@ export function useNewTabController() {
   }, [tabState.canvas.widgets.search.settings.searchProvider]);
 
   const topLevelTiles = useMemo(() => resolveTopLevelTiles(tabState), [tabState.pages, tabState.tiles]);
-  const hasOverlayOpen = isSettingsDrawerOpen || shortcutDraft !== null || folderDraft !== null || activeFolderId !== null;
+  const hasOverlayOpen =
+    isSettingsDrawerOpen || isWidgetStoreOpen || shortcutDraft !== null || folderDraft !== null || activeFolderId !== null;
   const activeFolder = useMemo(() => resolveActiveFolder(tabState, activeFolderId), [activeFolderId, tabState.tiles]);
 
   function persistState(nextState: TabState) {
     replaceTabState(nextState);
   }
 
-  function moveToTilePage(nextState: TabState, type: "shortcut" | "folder", id: string) {
+  function moveToTilePage(nextState: TabState, _type: "shortcut" | "folder", id: string) {
     const pageIndex = getShortcutPageIndex(nextState, id);
     if (pageIndex >= 0) {
       setActiveShortcutPage(pageIndex);
@@ -180,43 +194,40 @@ export function useNewTabController() {
   }
 
   function updateWidgetPlacement(widgetId: WidgetId, placement: WidgetPlacement, grid: CanvasGrid) {
-    updateTabState((state) =>
-      produce(state, (draft) => {
-        const widget = draft.canvas.widgets[widgetId];
-        const nextPlacement = widgetId === "search" ? { ...placement, height: 1 } : placement;
-        // Placement validation stays in the domain so Canvas UI cannot persist overlap or out-of-bounds Widgets.
-        widget.placement = resolveWidgetPlacement(nextPlacement, grid, draft.canvas.widgets, widgetId, widget.placement);
-      })
-    );
+    const current = useTabStore.getState();
+    const widget = current.canvas.widgets[widgetId];
+    if (!widget) {
+      return;
+    }
+    const fixedHeight = current.installedWidgets[widgetId]?.manifest?.placement.fixedHeight;
+    const nextPlacement = fixedHeight !== undefined ? { ...placement, height: fixedHeight } : placement;
+    const resolved = resolveWidgetPlacement(nextPlacement, grid, current.canvas.widgets, widgetId, widget.placement);
+    setWidgetPlacementInStore(widgetId, resolved);
   }
 
   function setWidgetEnabled(widgetId: WidgetId, enabled: boolean, grid?: CanvasGrid) {
-    updateTabState((state) =>
-      produce(state, (draft) => {
-        const widget = draft.canvas.widgets[widgetId];
-        if (enabled && grid) {
-          // Re-enabling a Widget may need a nearby free slot because disabled Widgets do not reserve Canvas space.
-          const nextPlacement = findNearestFreePlacement(widget.placement, grid, draft.canvas.widgets, widgetId);
-          if (nextPlacement) {
-            widget.placement = nextPlacement;
-          }
-        }
+    const current = useTabStore.getState();
+    const widget = current.canvas.widgets[widgetId];
+    if (!widget) {
+      return;
+    }
+    const nextPlacement =
+      enabled && grid
+        ? findNearestFreePlacement(widget.placement, grid, current.canvas.widgets, widgetId) ?? undefined
+        : undefined;
+    setWidgetEnabledInStore(widgetId, enabled, nextPlacement);
+  }
 
-        widget.enabled = enabled;
-      })
-    );
+  function changeWidgetSetting(widgetId: WidgetId, key: string, value: unknown) {
+    updateWidgetSettingInStore(widgetId, key, value);
+  }
+
+  function changeWidgetSettings(widgetId: WidgetId, patch: Record<string, unknown>) {
+    updateWidgetSettingsInStore(widgetId, patch);
   }
 
   function changeSearchWidgetSetting<K extends keyof SearchWidgetSettings>(key: K, value: SearchWidgetSettings[K]) {
-    updateTabState((state) =>
-      produce(state, (draft) => {
-        draft.canvas.widgets.search.settings[key] = value;
-        if (key === "searchProvider") {
-          // Keep the legacy top-level provider mirror in sync for persisted-state compatibility.
-          draft.searchProvider = value as SearchProviderId;
-        }
-      })
-    );
+    updateWidgetSettingInStore("search", key, value);
   }
 
   function changeShortcutGridWidgetSetting<K extends keyof ShortcutGridWidgetSettings>(
@@ -253,50 +264,49 @@ export function useNewTabController() {
     );
   }
 
-  function changeWeatherWidgetSetting<K extends keyof WeatherWidgetSettings>(key: K, value: WeatherWidgetSettings[K]) {
-    updateTabState((state) =>
-      produce(state, (draft) => {
-        draft.canvas.widgets.weather.settings[key] = value;
-      })
+  function installWidget(manifest: WidgetManifest, repoId: string, grid: CanvasGrid) {
+    const preferred = deriveDefaultWidgetPlacementForConstraints(grid, manifest.placement);
+    const resolved =
+      findNearestFreePlacement(preferred, grid, tabState.canvas.widgets, manifest.id) ?? preferred;
+    const defaultSettings = buildDefaultWidgetSettings(manifest);
+
+    installWidgetInStore(
+      {
+        id: manifest.id,
+        installed: true,
+        installedAt: new Date().toISOString(),
+        repoId,
+        manifest
+      },
+      resolved,
+      defaultSettings
     );
   }
 
-  function changeWeatherWidgetSettings(settings: Partial<WeatherWidgetSettings>) {
-    updateTabState((state) =>
-      produce(state, (draft) => {
-        draft.canvas.widgets.weather.settings = {
-          ...draft.canvas.widgets.weather.settings,
-          ...settings
-        };
-      })
-    );
+  function uninstallWidget(widgetId: WidgetId) {
+    uninstallWidgetInStore(widgetId);
   }
 
-  function changeDateTimeWidgetSetting<K extends keyof DateTimeWidgetSettings>(key: K, value: DateTimeWidgetSettings[K]) {
-    updateTabState((state) =>
-      produce(state, (draft) => {
-        draft.canvas.widgets.dateTime.settings[key] = value;
-      })
-    );
+  function resetWidget(widgetId: WidgetId, grid: CanvasGrid) {
+    const manifest = tabState.installedWidgets[widgetId]?.manifest;
+    if (!manifest) {
+      return;
+    }
+
+    const preferred = deriveDefaultWidgetPlacementForConstraints(grid, manifest.placement);
+    const resolved = findNearestFreePlacement(preferred, grid, tabState.canvas.widgets, widgetId) ?? preferred;
+    resetWidgetDataInState(widgetId, buildDefaultWidgetSettings(manifest), resolved);
+    void clearWidgetDataStore(widgetId).catch(() => {});
   }
 
-  function changeRssWidgetSetting<K extends keyof RssWidgetSettings>(key: K, value: RssWidgetSettings[K]) {
-    updateTabState((state) =>
-      produce(state, (draft) => {
-        draft.canvas.widgets.rss.settings[key] = value;
-      })
-    );
+  function openWidgetStore() {
+    setIsSettingsDrawerOpen(false);
+    setIsWidgetStoreOpen(true);
   }
 
-  function changeRssWidgetSettings(settings: Partial<RssWidgetSettings>) {
-    updateTabState((state) =>
-      produce(state, (draft) => {
-        draft.canvas.widgets.rss.settings = {
-          ...draft.canvas.widgets.rss.settings,
-          ...settings
-        };
-      })
-    );
+  function openSettingsDrawer() {
+    setIsWidgetStoreOpen(false);
+    setIsSettingsDrawerOpen(true);
   }
 
   function changeLayout<K extends keyof TabState["layout"]>(key: K, value: TabState["layout"][K]) {
@@ -507,6 +517,92 @@ export function useNewTabController() {
     }
   }
 
+  async function setLiveWallpaper(id: LiveBackgroundId) {
+    const previousWallpaper = tabState.wallpaper;
+    const isSame = previousWallpaper.type === "live" && previousWallpaper.value === id;
+    setWallpaper({
+      type: "live",
+      value: id,
+      mediaId: null,
+      dim: previousWallpaper.dim,
+      blur: previousWallpaper.blur,
+      liveConfig: isSame
+        ? previousWallpaper.liveConfig
+        : {
+            preset: getLiveBackgroundMeta(id).defaultPresetId,
+            speed: previousWallpaper.liveConfig?.speed ?? 1,
+            mouseInteraction: previousWallpaper.liveConfig?.mouseInteraction ?? true
+          }
+    });
+
+    const writeError = await awaitPendingStorageWrite();
+    if (writeError) {
+      setWallpaper(previousWallpaper);
+      await awaitPendingStorageWrite();
+      setWallpaperMessage(getWallpaperSaveErrorMessage(writeError));
+      return;
+    }
+
+    deleteMediaAssetQuietly(previousWallpaper.mediaId);
+    setWallpaperMessage(`${getLiveBackgroundMeta(id).name} live background applied.`);
+  }
+
+  function updateLiveWallpaperConfig(patch: Partial<LiveWallpaperConfig>) {
+    const current = tabState.wallpaper;
+    if (current.type !== "live") {
+      return;
+    }
+    setWallpaper({
+      ...current,
+      liveConfig: {
+        ...current.liveConfig,
+        ...patch
+      }
+    });
+  }
+
+  async function setWallpaperFromUrl(rawUrl: string) {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) {
+      setWallpaperMessage("Enter an image or video URL.");
+      return;
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      setWallpaperMessage("Enter a valid http(s) URL.");
+      return;
+    }
+
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      setWallpaperMessage("URL must start with http:// or https://.");
+      return;
+    }
+
+    const isVideo = /\.(mp4|webm|ogv|ogg|mov|m4v)(?:[?#]|$)/i.test(parsed.pathname);
+    const previousWallpaper = tabState.wallpaper;
+    setWallpaper({
+      type: isVideo ? "video" : "image",
+      value: parsed.toString(),
+      mediaId: null,
+      dim: previousWallpaper.dim,
+      blur: previousWallpaper.blur
+    });
+
+    const writeError = await awaitPendingStorageWrite();
+    if (writeError) {
+      setWallpaper(previousWallpaper);
+      await awaitPendingStorageWrite();
+      setWallpaperMessage(getWallpaperSaveErrorMessage(writeError));
+      return;
+    }
+
+    deleteMediaAssetQuietly(previousWallpaper.mediaId);
+    setWallpaperMessage(isVideo ? "Video URL wallpaper applied." : "Image URL wallpaper applied.");
+  }
+
   async function resetWallpaper() {
     const previousWallpaper = tabState.wallpaper;
     setWallpaper({
@@ -542,9 +638,13 @@ export function useNewTabController() {
       produce(state, (draft) => {
         draft.widgetOpacity = opacity;
         for (const widget of Object.values(draft.canvas.widgets)) {
-          widget.settings.visual.backgroundOpacity = opacity;
+          if (widget?.settings?.visual) {
+            widget.settings.visual.backgroundOpacity = opacity;
+          }
         }
-        draft.canvas.widgets.search.settings.opacity = opacity;
+        if (draft.canvas.widgets.search?.settings) {
+          draft.canvas.widgets.search.settings.opacity = opacity;
+        }
       })
     );
   }
@@ -553,7 +653,16 @@ export function useNewTabController() {
     try {
       setBackupMessage("Preparing backup...");
       const { state, skippedVideo, missingAssets } = await materializeBackupState(tabState);
-      const backupBlob = new Blob([JSON.stringify(state, null, 2)], {
+      const widgetIds = [
+        ...Object.keys(state.canvas.widgets),
+        ...Object.keys(state.installedWidgets)
+      ];
+      const widgetData = await exportWidgetDataMap(widgetIds);
+      const backupPayload = {
+        ...state,
+        widgetData
+      };
+      const backupBlob = new Blob([JSON.stringify(backupPayload, null, 2)], {
         type: "application/json"
       });
       const objectUrl = URL.createObjectURL(backupBlob);
@@ -564,11 +673,11 @@ export function useNewTabController() {
       URL.revokeObjectURL(objectUrl);
 
       if (skippedVideo) {
-        setBackupMessage("Backup exported. Video wallpapers are not included in JSON backups.");
+        setBackupMessage("Backup exported (all settings, widgets, repos, and widget data; video wallpapers are skipped).");
       } else if (missingAssets > 0) {
         setBackupMessage("Backup exported without some media that could not be read.");
       } else {
-        setBackupMessage("Backup exported.");
+        setBackupMessage("Backup exported with all settings, widgets, repos, and widget data.");
       }
     } catch (error) {
       setBackupMessage(error instanceof Error ? error.message : "Could not export the backup.");
@@ -583,8 +692,9 @@ export function useNewTabController() {
     try {
       const backupText = await file.text();
       const parsedBackup = JSON.parse(backupText) as unknown;
-      const importedState = parseTabStateBackup(parsedBackup);
-      const shouldReplace = window.confirm(`${describeBackupReplacement(importedState)} Continue?`);
+      const { state: importedState, widgetData } = parseTabStateBackupBundle(parsedBackup);
+      const widgetDataCount = Object.keys(widgetData).length;
+      const shouldReplace = window.confirm(`${describeBackupReplacement(importedState, widgetDataCount)} Continue?`);
 
       if (!shouldReplace) {
         setBackupMessage("Import cancelled.");
@@ -599,6 +709,10 @@ export function useNewTabController() {
         return;
       }
 
+      if (widgetDataCount > 0) {
+        await importWidgetDataMap(widgetData).catch(() => {});
+      }
+
       await cleanupOrphanMedia(useTabStore.getState());
       setActiveFolderId(null);
       setShortcutDraft(null);
@@ -606,7 +720,7 @@ export function useNewTabController() {
       setBackupMessage(
         migration.failedCount > 0
           ? "Backup imported, but some media could not be saved."
-          : "Backup imported."
+          : "Backup imported with all settings, widgets, repos, and widget data."
       );
     } catch (error) {
       setBackupMessage(getBackupImportErrorMessage(error));
@@ -621,17 +735,14 @@ export function useNewTabController() {
     activeShortcutPage,
     backupMessage,
     changeLayout,
-    changeDateTimeWidgetSetting,
-    changeRssWidgetSetting,
-    changeRssWidgetSettings,
     changeSearchProvider,
     changeSearchWidgetSetting,
-    changeWeatherWidgetSetting,
     changeShortcutGridWidgetSetting,
     changeTheme,
     changeWallpaperSetting,
     changeWidgetOpacity,
-    changeWeatherWidgetSettings,
+    changeWidgetSetting,
+    changeWidgetSettings,
     deleteFolder,
     deleteShortcut,
     dispatchDropAction,
@@ -640,12 +751,20 @@ export function useNewTabController() {
     gridRef,
     hasOverlayOpen,
     importBackup,
+    installWidget,
     isSettingsDrawerOpen,
+    isWidgetStoreOpen,
     openEditFolderDialog,
     openEditShortcutDialog,
+    openSettingsDrawer,
+    openWidgetStore,
+    resetWidget,
     shortcutDraft,
     shortcutIconMessage,
     resetWallpaper,
+    setLiveWallpaper,
+    setWallpaperFromUrl,
+    updateLiveWallpaperConfig,
     renameFolder,
     saveFolder,
     saveShortcut,
@@ -654,10 +773,12 @@ export function useNewTabController() {
     setBackupMessage,
     setFolderDraft,
     setIsSettingsDrawerOpen,
+    setIsWidgetStoreOpen,
     setShortcutDraft,
     setWidgetEnabled,
     tabState,
     topLevelTiles,
+    uninstallWidget,
     updateWidgetPlacement,
     uploadWallpaper,
     wallpaperMessage

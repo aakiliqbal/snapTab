@@ -10,6 +10,7 @@ export type PageAnimationOption = {
 export const shortcutPageAnimations: PageAnimationOption[] = [
   { id: "slide", label: "Slide", description: "Clean horizontal launcher swipe" },
   { id: "cube", label: "Cube (3D)", description: "Rotating 3D perspective page turn" },
+  { id: "cylinder", label: "Cylinder (3D)", description: "Continuous 3D drum — tiles curve behind the active page" },
   { id: "stack", label: "Card Stack", description: "Incoming page glides over receding depth" },
   { id: "wheel", label: "Wheel", description: "Curved arc swing across pages" },
   { id: "accordion", label: "Accordion", description: "Folds and unfolds from page edges" },
@@ -48,6 +49,16 @@ export const shortcutPageVariants: Variants = {
     }
 
     switch (animation) {
+      case "cylinder":
+        return {
+          ...neutralPose,
+          x: `${direction * 72}%`,
+          rotateY: direction * 72,
+          scale: 0.82,
+          opacity: 0.25,
+          transformOrigin: "50% 50%",
+          zIndex: 0
+        };
       case "cube":
         return {
           ...neutralPose,
@@ -125,6 +136,17 @@ export const shortcutPageVariants: Variants = {
     }
 
     switch (animation) {
+      case "cylinder":
+        return {
+          ...neutralPose,
+          x: `${direction * -72}%`,
+          rotateY: direction * -72,
+          scale: 0.82,
+          opacity: 0.2,
+          transformOrigin: "50% 50%",
+          zIndex: 0,
+          transition: { duration: 0.38, ease: springEase }
+        };
       case "cube":
         return {
           ...neutralPose,

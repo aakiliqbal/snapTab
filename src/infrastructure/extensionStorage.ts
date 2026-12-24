@@ -9,6 +9,11 @@ const readTimeoutMs = 10_000;
 
 let pendingWrite: Promise<void> = Promise.resolve();
 let lastWriteError: Error | null = null;
+const lastWrittenByKey = new Map<string, string>();
+
+export function isSelfStorageWrite(key: string, newValue: unknown): boolean {
+  return typeof newValue === "string" && lastWrittenByKey.get(key) === newValue;
+}
 
 export function createExtensionStateStorage({ legacyStorageKey, getSchemaVersion }: ExtensionStateStorageOptions): StateStorage {
   return {
@@ -82,12 +87,15 @@ export function createExtensionStateStorage({ legacyStorageKey, getSchemaVersion
     setItem: async (key, value) => {
       const chromeLocal = getChromeLocalStorage();
 
+      lastWrittenByKey.set(key, value);
+
       if (chromeLocal) {
         const write = new Promise<void>((resolve, reject) => {
           try {
             chromeLocal.set({ [key]: value }, () => {
               const error = getChromeRuntime()?.lastError;
               if (error) {
+                lastWrittenByKey.delete(key);
                 reject(new Error(error.message ?? "Chrome storage write failed"));
                 return;
               }
@@ -95,6 +103,7 @@ export function createExtensionStateStorage({ legacyStorageKey, getSchemaVersion
               resolve();
             });
           } catch (error) {
+            lastWrittenByKey.delete(key);
             reject(toError(error, "Chrome storage write failed"));
           }
         });

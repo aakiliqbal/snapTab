@@ -1,83 +1,119 @@
-const maxFeedBytes = 1_000_000;
-const feedTimeoutMs = 10_000;
+const maxResponseBytes = 1_000_000;
+const fetchTimeoutMs = 10_000;
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message || message.type !== "SNAPTAB_FETCH_RSS_FEED" || typeof message.url !== "string") {
+const ext = typeof browser !== "undefined" ? browser : chrome;
+
+ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!message || typeof message.url !== "string") {
     return false;
   }
 
-  fetchFeed(message.url)
-    .then((response) => {
-      sendResponse({
-        ok: true,
-        status: response.status,
-        text: response.text
-      });
-    })
-    .catch((error) => {
-      sendResponse({
-        ok: false,
-        status: error instanceof FeedFetchError ? error.status : 0,
-        code: error instanceof FeedFetchError ? error.code : "FETCH_FAILED",
-        error: error instanceof Error ? error.message : "Feed unavailable."
-      });
-    });
+  if (message.type === "SNAPTAB_FETCH_RSS_FEED") {
+    fetchRemoteResource(message.url, { responseType: "text" })
+      .then((response) => {
+        sendResponse({
+          ok: true,
+          status: response.status,
+          text: response.text
+        });
+      })
+      .catch((error) => sendErrorResponse(sendResponse, error));
+    return true;
+  }
 
-  return true;
+  if (message.type === "SNAPTAB_HOST_FETCH") {
+    const responseType = message.responseType === "json" ? "json" : "text";
+    fetchRemoteResource(message.url, {
+      responseType,
+      accept: typeof message.accept === "string" ? message.accept : undefined
+    })
+      .then((response) => {
+        sendResponse({
+          ok: true,
+          status: response.status,
+          ...(responseType === "json" ? { data: response.data } : { text: response.text })
+        });
+      })
+      .catch((error) => sendErrorResponse(sendResponse, error));
+    return true;
+  }
+
+  return false;
 });
 
-class FeedFetchError extends Error {
+function sendErrorResponse(sendResponse, error) {
+  sendResponse({
+    ok: false,
+    status: error instanceof HostFetchError ? error.status : 0,
+    code: error instanceof HostFetchError ? error.code : "FETCH_FAILED",
+    error: error instanceof Error ? error.message : "Request unavailable."
+  });
+}
+
+class HostFetchError extends Error {
   constructor(code, message, status = 0) {
     super(message);
-    this.name = "FeedFetchError";
+    this.name = "HostFetchError";
     this.code = code;
     this.status = status;
   }
 }
 
-async function fetchFeed(url) {
-  const parsed = parseAllowedFeedUrl(url);
+async function fetchRemoteResource(url, options = {}) {
+  const responseType = options.responseType === "json" ? "json" : "text";
+  const parsed = parseAllowedUrl(url);
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), feedTimeoutMs);
+  const timeout = setTimeout(() => controller.abort(), fetchTimeoutMs);
 
   try {
-    const response = await fetch(parsed.toString(), { signal: controller.signal });
-    parseAllowedFeedUrl(response.url);
+    const headers = options.accept ? { Accept: options.accept } : undefined;
+    const response = await fetch(parsed.toString(), { signal: controller.signal, headers });
+    parseAllowedUrl(response.url);
     if (!response.ok) {
-      throw new FeedFetchError("HTTP_ERROR", `Feed returned ${response.status}.`, response.status);
+      throw new HostFetchError("HTTP_ERROR", `Request returned ${response.status}.`, response.status);
     }
 
-    assertReadableFeedContent(response.headers.get("content-type"));
-    return { status: response.status, text: await readLimitedText(response) };
+    assertReadableContent(response.headers.get("content-type"));
+    const text = await readLimitedText(response);
+
+    if (responseType === "json") {
+      try {
+        return { status: response.status, data: JSON.parse(text) };
+      } catch {
+        throw new HostFetchError("INVALID_JSON", "Response is not valid JSON.", response.status);
+      }
+    }
+
+    return { status: response.status, text };
   } catch (error) {
-    if (error instanceof FeedFetchError) {
+    if (error instanceof HostFetchError) {
       throw error;
     }
 
     if (error instanceof DOMException && error.name === "AbortError") {
-      throw new FeedFetchError("TIMEOUT", "Feed request timed out.");
+      throw new HostFetchError("TIMEOUT", "Request timed out.");
     }
 
-    throw new FeedFetchError("FETCH_FAILED", error instanceof Error ? error.message : "Feed unavailable.");
+    throw new HostFetchError("FETCH_FAILED", error instanceof Error ? error.message : "Request unavailable.");
   } finally {
     clearTimeout(timeout);
   }
 }
 
-function parseAllowedFeedUrl(value) {
+function parseAllowedUrl(value) {
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new FeedFetchError("INVALID_URL", "Feed URL is invalid.");
+    throw new HostFetchError("INVALID_URL", "URL is invalid.");
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new FeedFetchError("UNSUPPORTED_PROTOCOL", "Feed URL must use HTTP or HTTPS.");
+    throw new HostFetchError("UNSUPPORTED_PROTOCOL", "URL must use HTTP or HTTPS.");
   }
 
   if (isBlockedHost(url.hostname)) {
-    throw new FeedFetchError("BLOCKED_HOST", "Feed URL points to a private or local host.");
+    throw new HostFetchError("BLOCKED_HOST", "URL points to a private or local host.");
   }
 
   return url;
@@ -104,7 +140,7 @@ function isBlockedHost(hostname) {
   );
 }
 
-function assertReadableFeedContent(contentType) {
+function assertReadableContent(contentType) {
   if (!contentType) {
     return;
   }
@@ -116,15 +152,15 @@ function assertReadableFeedContent(contentType) {
     normalized.includes("video/") ||
     normalized.includes("application/octet-stream")
   ) {
-    throw new FeedFetchError("UNSUPPORTED_CONTENT", "Feed response is not readable text.");
+    throw new HostFetchError("UNSUPPORTED_CONTENT", "Response is not readable text.");
   }
 }
 
 async function readLimitedText(response) {
   if (!response.body) {
     const text = await response.text();
-    if (new Blob([text]).size > maxFeedBytes) {
-      throw new FeedFetchError("RESPONSE_TOO_LARGE", "Feed response is too large.");
+    if (new Blob([text]).size > maxResponseBytes) {
+      throw new HostFetchError("RESPONSE_TOO_LARGE", "Response is too large.");
     }
     return text;
   }
@@ -141,9 +177,9 @@ async function readLimitedText(response) {
     }
 
     bytesRead += value.byteLength;
-    if (bytesRead > maxFeedBytes) {
+    if (bytesRead > maxResponseBytes) {
       await reader.cancel();
-      throw new FeedFetchError("RESPONSE_TOO_LARGE", "Feed response is too large.");
+      throw new HostFetchError("RESPONSE_TOO_LARGE", "Response is too large.");
     }
 
     text += decoder.decode(value, { stream: true });

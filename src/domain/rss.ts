@@ -1,4 +1,8 @@
-import type { RssFeed } from "./canvas";
+export type RssFeed = {
+  id: string;
+  title: string;
+  url: string;
+};
 
 export type RssItem = {
   id: string;

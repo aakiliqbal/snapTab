@@ -2,13 +2,13 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultCanvasState } from "../../../../src/domain/canvas";
+import { defaultWidgetVisualSettings } from "../../../../src/domain/canvas";
 import { defaultTabState } from "../../../../src/domain/tabState";
 import { SettingsDrawer } from "../../../../src/ui/settings/SettingsDrawer";
 import { IconStudio } from "../../../../src/ui/shortcut-editor/IconStudio";
 import { ShortcutForm } from "../../../../src/ui/shortcut-editor/ShortcutForm";
 import { WidgetFrame } from "../../../../src/ui/widgets/WidgetFrame";
-import { DateTimeWidget } from "../../../../src/ui/widgets/date-time/DateTimeWidget";
+import { DeclarativeWidgetRenderer } from "../../../../src/ui/widgets/declarative/DeclarativeWidgetRenderer";
 import { FolderPanel } from "../../../../src/ui/widgets/shortcut-grid/FolderPanel";
 import { ShortcutGrid } from "../../../../src/ui/widgets/shortcut-grid/ShortcutGrid";
 import { ShortcutGridWidgetContextMenu } from "../../../../src/ui/widgets/shortcut-grid/ShortcutGridWidgetContextMenu";
@@ -99,6 +99,9 @@ describe("UI consistency and navigation additions", () => {
         exportBackup={vi.fn()}
         importBackup={vi.fn()}
         resetWallpaper={vi.fn()}
+        setLiveWallpaper={vi.fn()}
+        setWallpaperFromUrl={vi.fn()}
+        updateLiveWallpaperConfig={vi.fn()}
         uploadWallpaper={vi.fn()}
         wallpaper={defaultTabState.wallpaper}
         wallpaperMessage={null}
@@ -115,13 +118,31 @@ describe("UI consistency and navigation additions", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it("renders a progress track in DateTimeWidget percentageComplete mode", () => {
+  it("renders a progress track in declarative clock percentageComplete mode", () => {
     const host = mount(
-      <DateTimeWidget
-        settings={{
-          ...defaultCanvasState.widgets.dateTime.settings,
-          clockMode: "percentageComplete"
+      <DeclarativeWidgetRenderer
+        manifest={{
+          schemaVersion: 1,
+          id: "dateTime",
+          name: "Date & Time",
+          description: "Clock",
+          version: "1.0.0",
+          author: "SnapTab",
+          category: "time",
+          runtime: "declarative",
+          placement: { defaultSize: { width: 7, height: 3 }, minSize: { width: 3, height: 2 }, resizeAxis: "both" },
+          visualDefaults: defaultWidgetVisualSettings,
+          permissions: {},
+          settingsSchema: [],
+          entry: {
+            inlineTemplate: {
+              schemaVersion: 1,
+              sources: [{ type: "clock", id: "clock" }],
+              root: { type: "progress", valuePath: "clock.dayProgress", max: 100, label: "Day complete" }
+            }
+          }
         }}
+        settings={{ clockMode: "percentageComplete", visual: defaultWidgetVisualSettings }}
       />
     );
 
@@ -171,14 +192,14 @@ describe("UI consistency and navigation additions", () => {
       <ShortcutGridWidgetContextMenu
         changeShortcutGridWidgetSetting={changeSetting}
         setEnabled={vi.fn()}
-        shortcutGridWidget={defaultCanvasState.widgets.shortcutGrid}
+        shortcutGridWidget={defaultTabState.canvas.widgets.shortcutGrid}
       />
     );
 
     const select = host.querySelector<HTMLSelectElement>("select");
     expect(select).not.toBeNull();
     const options = Array.from(select?.options ?? []).map((option) => option.value);
-    expect(options).toEqual(["slide", "cube", "stack", "wheel", "accordion", "fade", "none"]);
+    expect(options).toEqual(["slide", "cube", "cylinder", "stack", "wheel", "accordion", "fade", "none"]);
 
     act(() => {
       if (select) {
@@ -297,5 +318,40 @@ describe("UI consistency and navigation additions", () => {
     expect(host.querySelector(".shortcut-grid-stage.is-perspective")).not.toBeNull();
     expect(host.querySelector(".icon-mode-pill")?.textContent).toBe("Initials");
     expect(host.querySelector(".recommended-icons")).toBeNull();
+  });
+
+  it("renders a true 3D cylinder ring with all pages mounted when pageAnimation is cylinder", () => {
+    const gridRef = { current: null };
+    const tiles = Object.values(defaultTabState.tiles).slice(0, 6).map((tile) =>
+      tile.kind === "shortcut"
+        ? { key: `shortcut:${tile.id}`, type: "shortcut" as const, shortcut: tile }
+        : { key: `folder:${tile.id}`, type: "folder" as const, folder: { ...tile, shortcuts: [] } }
+    );
+
+    const host = mount(
+      <ShortcutGrid
+        activeShortcutPageIndex={0}
+        dispatchDropAction={vi.fn()}
+        dragOverlayStyle={{}}
+        gridRef={gridRef}
+        onClearOutgoingDrag={vi.fn()}
+        onEditShortcut={vi.fn()}
+        onSetActiveFolderId={vi.fn()}
+        onSetActiveShortcutPage={vi.fn()}
+        openInNewTab={true}
+        outgoingDragSource={null}
+        pageAnimation="cylinder"
+        pageCapacity={3}
+        pageCount={2}
+        showLabels={true}
+        showPageDots={true}
+        tabState={defaultTabState}
+        topLevelTiles={tiles}
+        visibleShortcutPageItems={tiles.slice(0, 3)}
+      />
+    );
+
+    expect(host.querySelector(".shortcut-grid-stage.is-cylinder")).not.toBeNull();
+    expect(host.querySelectorAll(".quick-link-grid.is-cylinder-face")).toHaveLength(2);
   });
 });

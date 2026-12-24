@@ -30,7 +30,7 @@ SnapTab is a local-first Chrome new tab extension for building a personalized, f
 
 ## Overview
 
-SnapTab replaces Chrome's new tab page with a customizable workspace. It combines search, shortcuts, folders, weather, date/time, Snap Feed RSS, wallpaper controls, and backup tools in a single Manifest V3 extension.
+SnapTab replaces Chrome's and Firefox's new tab page with a customizable, modular workspace. **Search** (with Web & AI modes) and **Shortcut Grid** ship built-in as core widgets, while **Date & Time**, **Weather**, **Snap Feed (RSS)**, and third-party widgets install on demand from Komikku-style repositories (default: [snapTab-widgets](https://github.com/aakiliqbal/snapTab-widgets)) through the right-side **Widget Store**.
 
 [Install SnapTab from the Chrome Web Store](https://chromewebstore.google.com/detail/snaptab/goaapjbfhojeakbmoimclndfpikjknna)
 
@@ -38,25 +38,24 @@ The app is shaped by familiar new tab productivity patterns, but it is its own i
 
 ## Features
 
-- Chrome Manifest V3 new tab override
-- Full-viewport Canvas with movable and resizable widgets
-- Search widget with configurable search providers and display options
-- Shortcut Grid widget with paged top-level tiles
-- Weather widget with location, units, display, and refresh controls
-- Date & Time widget with clock/date display modes and color controls
-- Snap Feed widget for RSS/Atom feeds with direct extension fetch, OPML import/export, feed checks, thumbnails, refresh, and per-feed item limits
-- Shortcut add, edit, delete, reorder, and drag behavior
+- Chrome & Firefox Manifest V3 new tab override (`dist/` and `dist-firefox/`)
+- Full-viewport Canvas with movable, resizable, and snap-guided widgets
+- **Modular Widget Store** (Komikku-style repo URLs): browse, install, update, switch repository sources, soft-uninstall (preserves settings & cached data), or reset widgets
+- **Search widget** with:
+  - Clickable provider mark dropdown to switch engines (**Google, Bing, Yahoo, Yandex, DuckDuckGo**) or AI agents without opening settings
+  - Scroll up/down on the search bar to flip smoothly between **Web Search** and **AI** modes (**Gemini, ChatGPT, Claude, Perplexity**, plus custom agents)
+  - Custom AI agent manager in settings with `{q}` URL templates and an awaited **copy prompt to clipboard** fallback (enabled by default for Gemini & Claude, with toast confirmation)
+- **Shortcut Grid widget** with:
+  - Paged top-level tiles, folders, cross-page drag, and Icon Studio (crop & background removal)
+  - Continuous trackpad/wheel and drag scrubbing across **Slide**, **Cube (3D)**, **Cylinder (3D)**, **Card Stack**, **Wheel**, **Accordion**, and **Fade** page transitions
+- **External store widgets** ([snapTab-widgets](https://github.com/aakiliqbal/snapTab-widgets)): **Date & Time** (including Samsung One UI-style stacked vertical clock), **Weather**, and **Snap Feed (RSS/Atom)** — rendered in sandboxed iframes with full custom settings UIs and instant cached startup via `storageSnapshot`
+- **Live React Bits Backgrounds** (zero external dependencies, lazy-loaded WebGL2, mouse interactive, opening entrance animation, auto-paused when hidden):
+  - **Topography** *(default — 7 presets)*, **Balatro** *(7 presets)*, **Gradient Waves** *(5 presets)*, and **Acid Squares** *(7 presets)*
+  - Organized **Live | Upload | URL** tabs in **Settings → Wallpaper** with speed slider, mouse reaction toggle, dim, and blur controls
+- User-uploaded image/GIF wallpapers (up to 4K) and video wallpapers (MP4, WebM, Ogg up to **300 MB**, no duration limit), plus direct `http(s)` image/video URL streaming (zero local storage)
 - Toolbar popup for saving the active website as a shortcut, with automatic website icon lookup
-- Folder creation by dragging shortcuts together
-- Folder edit, delete, child reorder, and drag-out promotion flows
-- Cross-page tile drag using page-edge hover navigation
-- User-uploaded image, GIF, and video wallpapers
-- Wallpaper dim and blur controls
-- Shortcut icons from brand matches, websites, uploaded images, or generated labels, with cropping and background removal in Icon Studio
-- Settings drawer for search, grid, wallpaper, and backup controls
-- JSON backup export and replace-only import
-- Local-first persistence through Chrome storage and IndexedDB
-- RSS feed fetching through a Manifest V3 background service worker with optional access to the feed hosts you add
+- JSON backup export/import (schema v3) covering all settings, shortcuts, AI agents, live wallpaper configs, remote URL wallpapers, widget repos, installed manifests, and scoped `snapTabWidgetData:*` caches
+- Local-first persistence through `chrome.storage.local` / `browser.storage.local` and IndexedDB, with self-write filtering to prevent redundant rehydration
 - Reduced motion support
 
 ## Technology
@@ -106,35 +105,51 @@ Run the browser smoke test:
 npm run test:smoke
 ```
 
-## Load In Chrome
+## Load In Chrome & Firefox
 
-Build the extension:
+Build for Chrome (`dist/`):
 
 ```bash
 npm run build
 ```
-
-Then:
 
 1. Open `chrome://extensions/`
 2. Enable **Developer mode**
 3. Click **Load unpacked**
 4. Select the `dist/` directory
 
-After each new build, click the extension card's reload button in `chrome://extensions/`.
+Build for Firefox (`dist-firefox/`):
+
+```bash
+npm run build:firefox
+```
+
+1. Open `about:debugging#/runtime/this-firefox`
+2. Click **Load Temporary Add-on...**
+3. Select `dist-firefox/manifest.json`
+
+After each new build, click the extension card's reload button in `chrome://extensions/` (or Firefox debugging page).
 
 ## Backup And Persistence
 
-SnapTab is local-first. There is no backend account or sync service in the current app.
+SnapTab is local-first. There is no backend account or sync service.
 
-SnapTab stores settings and shortcuts in `chrome.storage.local` and keeps wallpaper and custom icon files in IndexedDB. The Vite development server uses `localStorage` for settings and shortcuts.
+SnapTab stores settings, shortcuts, widget repos, installed widget manifests, and scoped per-widget data (`snapTabWidgetData:*`) in extension local storage (`chrome.storage.local` / `browser.storage.local`). Uploaded wallpaper images/videos and custom shortcut icons are stored in IndexedDB (`snapTabMedia`); video blobs are kept out of the in-memory LRU cache to limit RAM usage, while direct URL wallpapers stream without using local storage. The Vite dev server uses `localStorage`.
 
-Portable JSON backups include settings, shortcuts, Snap Feed subscriptions, and available wallpaper and shortcut images. JSON backups exclude video wallpapers and cached articles. Importing a JSON backup replaces the current state after confirmation. OPML import and export cover Snap Feed subscriptions only.
+Portable JSON backups (schema v3, backwards-compatible with v2 imports) include:
+- All canvas/widget settings, placements, visual styles, and custom AI agents
+- Live wallpaper selection, preset, speed, and mouse-reaction preferences
+- Remote URL image/video wallpapers and available uploaded images
+- Widget repository URLs, installed widget records (with cached manifests), and `widgetData` (`snapTabWidgetData:*`)
 
-When a feed needs access, Chrome prompts for the specific HTTP or HTTPS host. To test that permission flow, load the unpacked extension and open Snap Feed from SnapTab's new tab page.
+Local IndexedDB video blobs are excluded from JSON backups. Importing a JSON backup replaces the current state after confirmation. OPML import and export cover Snap Feed subscriptions only.
+
+When a feed needs access, Chrome/Firefox prompts for the specific HTTP or HTTPS host.
 
 ## Project Docs
 
+- [Widget SDK & Repository Authoring Guide](docs/widget-sdk.md)
+- [ADR 0007: Modular Widget Store](docs/adr/0007-modular-widget-store.md)
 - [Privacy policy](docs/PRIVACY.md)
 - [Development notes](docs/development.md)
 - [High-level design](docs/hld.md)

@@ -14,6 +14,11 @@ export function isMediaStorageAvailable(): boolean {
 
 export async function putMediaAsset(asset: MediaAsset): Promise<void> {
   await runTransaction("readwrite", (store) => store.put(asset));
+  if (asset.kind === "video") {
+    // Never pin large video blobs inside the in-memory LRU cache.
+    assetCache.delete(asset.id);
+    return;
+  }
   cacheAsset(asset.id, asset);
 }
 
@@ -28,7 +33,9 @@ export async function getMediaAsset(id: string | null | undefined): Promise<Medi
 
   const asset = await runTransaction<MediaAsset | undefined>("readonly", (store) => store.get(id));
   const result = asset ?? null;
-  cacheAsset(id, result);
+  if (result?.kind !== "video") {
+    cacheAsset(id, result);
+  }
   return result;
 }
 

@@ -28,6 +28,7 @@ type WidgetFrameProps = {
   onSelect?: (widgetId: WidgetId) => void;
   placement: WidgetPlacement;
   resizeAxis?: "both" | "horizontal";
+  fixedHeight?: number;
   onConfigureWidget?: (widgetId: WidgetId, position: { x: number; y: number }) => void;
   onWidgetContextMenu?: (widgetId: WidgetId, event: React.MouseEvent<HTMLElement>) => void;
   snapStep?: GridSnapStep;
@@ -51,6 +52,7 @@ export function WidgetFrame({
   onWidgetContextMenu,
   placement,
   resizeAxis = "both",
+  fixedHeight,
   snapStep = 1,
   widgetId
 }: WidgetFrameProps) {
@@ -106,7 +108,7 @@ export function WidgetFrame({
           ...startPlacement,
           x: snapValueToStep(startPlacement.x + (moveEvent.clientX - startX) / metrics.cellWidth, effectiveStep),
           y: snapValueToStep(startPlacement.y + (moveEvent.clientY - startY) / metrics.cellHeight, effectiveStep),
-          height: widgetId === "search" ? 1 : startPlacement.height
+          height: fixedHeight ?? startPlacement.height
         },
         metrics,
         effectiveStep
@@ -157,7 +159,7 @@ export function WidgetFrame({
         dy: (moveEvent.clientY - startY) / metrics.cellHeight,
         metrics,
         step: effectiveStep,
-        widgetId
+        fixedHeight
       });
       setDisplayPlacement(nextPlacement);
       onInteractionChange?.({ widgetId, placement: nextPlacement, step: effectiveStep });
@@ -334,7 +336,7 @@ function resizePlacement(
   placement: WidgetPlacement,
   direction: ResizeDirection,
   resizeAxis: WidgetFrameProps["resizeAxis"],
-  options: { dx: number; dy: number; metrics: CanvasMetrics; step: number; widgetId: WidgetId }
+  options: { dx: number; dy: number; metrics: CanvasMetrics; step: number; fixedHeight?: number }
 ): WidgetPlacement {
   const minSpan = Math.min(1, Math.max(MIN_WIDGET_SPAN, options.step));
   const changesWidthFromWest = direction.includes("w");
@@ -365,7 +367,7 @@ function resizePlacement(
       x: left,
       y: top,
       width: Math.max(minSpan, snapValueToStep(right - left, options.step)),
-      height: options.widgetId === "search" ? 1 : Math.max(minSpan, snapValueToStep(bottom - top, options.step))
+      height: options.fixedHeight ?? Math.max(minSpan, snapValueToStep(bottom - top, options.step))
     },
     options.metrics,
     options.step

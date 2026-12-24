@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   awaitPendingStorageWrite,
-  createExtensionStateStorage
+  createExtensionStateStorage,
+  isSelfStorageWrite
 } from "../../../src/infrastructure/extensionStorage";
 
 function createStorage() {
@@ -101,5 +102,23 @@ describe("extension storage writes", () => {
 
     await createStorage().setItem("snapTabState", "value");
     await expect(awaitPendingStorageWrite()).resolves.toBeNull();
+  });
+
+  it("identifies self-written storage values so tabs skip redundant rehydration", async () => {
+    vi.stubGlobal("chrome", {
+      runtime: {},
+      storage: {
+        local: {
+          set: (_items: Record<string, unknown>, callback?: () => void) => {
+            callback?.();
+          }
+        }
+      }
+    });
+
+    await createStorage().setItem("snapTabState", "self-payload");
+    expect(isSelfStorageWrite("snapTabState", "self-payload")).toBe(true);
+    expect(isSelfStorageWrite("snapTabState", "other-tab-payload")).toBe(false);
+    expect(isSelfStorageWrite("otherKey", "self-payload")).toBe(false);
   });
 });

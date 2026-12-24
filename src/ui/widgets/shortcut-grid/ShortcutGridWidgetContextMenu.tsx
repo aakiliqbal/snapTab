@@ -69,26 +69,56 @@ export function ShortcutGridWidgetContextMenu({
         </div>
         <div
           aria-hidden="true"
-          className={`shortcut-anim-preview-stage${shortcutGridWidget.settings.pageAnimation === "cube" ? " is-perspective" : ""}`}
+          className={`shortcut-anim-preview-stage${shortcutGridWidget.settings.pageAnimation === "cube" ? " is-perspective" : ""}${shortcutGridWidget.settings.pageAnimation === "cylinder" ? " is-cylinder" : ""}`}
         >
-          <AnimatePresence initial={false} mode="sync" custom={previewCustom}>
-            <motion.div
-              animate="animate"
-              className="shortcut-anim-preview-page"
-              custom={previewCustom}
-              exit="exit"
-              initial="initial"
-              key={previewPage}
-              style={{
-                backfaceVisibility: shortcutGridWidget.settings.pageAnimation === "cube" ? "hidden" : undefined
-              }}
-              variants={shortcutPageVariants}
-            >
-              {previewSwatches[previewPage].map((color) => (
-                <span className="shortcut-anim-preview-dot" key={color} style={{ background: color }} />
-              ))}
-            </motion.div>
-          </AnimatePresence>
+          {shortcutGridWidget.settings.pageAnimation === "cylinder" && !reducedMotion ? (
+            <>
+              {previewSwatches.map((swatches, idx) => {
+                const pos = idx === previewPage ? 0 : previewPage === 0 ? 1 : -1;
+                const abs = Math.abs(pos);
+                const rotY = 58 * pos;
+                const depthZ = Math.round(Math.sin(abs * Math.PI * 0.5) * 28);
+                return (
+                  <motion.div
+                    animate={{
+                      transform: `translateX(${pos * 100}%) translateZ(-${depthZ}px) rotateY(${rotY}deg)`,
+                      opacity: idx === previewPage ? 1 : 0.4
+                    }}
+                    className="shortcut-anim-preview-page shortcut-anim-preview-face"
+                    initial={false}
+                    key={idx}
+                    style={{
+                      transformOrigin: pos < 0 ? "100% 50%" : "0% 50%"
+                    }}
+                    transition={{ type: "spring", stiffness: 180, damping: 24 }}
+                  >
+                    {swatches.map((color) => (
+                      <span className="shortcut-anim-preview-dot" key={color} style={{ background: color }} />
+                    ))}
+                  </motion.div>
+                );
+              })}
+            </>
+          ) : (
+            <AnimatePresence initial={false} mode="sync" custom={previewCustom}>
+              <motion.div
+                animate="animate"
+                className="shortcut-anim-preview-page"
+                custom={previewCustom}
+                exit="exit"
+                initial="initial"
+                key={previewPage}
+                style={{
+                  backfaceVisibility: shortcutGridWidget.settings.pageAnimation === "cube" ? "hidden" : undefined
+                }}
+                variants={shortcutPageVariants}
+              >
+                {previewSwatches[previewPage].map((color) => (
+                  <span className="shortcut-anim-preview-dot" key={color} style={{ background: color }} />
+                ))}
+              </motion.div>
+            </AnimatePresence>
+          )}
         </div>
       </div>
       <label>

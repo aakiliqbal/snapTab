@@ -7,10 +7,14 @@ export type WallpaperSource = {
 };
 
 export function useWallpaperSource(wallpaper: TabState["wallpaper"]): WallpaperSource | null {
-  const fallback = wallpaper.type === "dataUrl" ? wallpaper.value : null;
+  const isRemoteUrl =
+    !wallpaper.mediaId &&
+    Boolean(wallpaper.value) &&
+    (wallpaper.type === "image" || wallpaper.type === "video");
+  const fallback = wallpaper.type === "dataUrl" || isRemoteUrl ? wallpaper.value : null;
   const url = useMediaAssetUrl(wallpaper.mediaId, fallback);
 
-  if (!url || wallpaper.type === "none") {
+  if (!url || wallpaper.type === "none" || wallpaper.type === "live") {
     return null;
   }
 

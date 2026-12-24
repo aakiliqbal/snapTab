@@ -32,8 +32,37 @@
 }
 
 .shortcut-grid-stage.is-perspective {
-  perspective: 1100px;
-  transform-style: preserve-3d;
+  perspective: 1200px;
+}
+
+.shortcut-grid-stage.is-cylinder {
+  perspective: 1200px;
+  cursor: grab;
+}
+
+.shortcut-grid-stage.is-scrubbable {
+  cursor: grab;
+}
+
+.shortcut-grid-stage.is-cylinder.is-scrubbing,
+.shortcut-grid-stage.is-scrubbable.is-scrubbing {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.shortcut-grid-widget .quick-link-grid.is-cylinder-face {
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.shortcut-anim-preview-stage.is-cylinder {
+  perspective: 460px;
+}
+
+.shortcut-anim-preview-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
 }
 
 .shortcut-grid-widget .quick-link-grid {

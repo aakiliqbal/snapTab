@@ -1,19 +1,26 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
+import type { WidgetPlacement } from "../domain/canvas";
 import {
   compactShortcutPages,
   defaultTabState,
   migrateLegacyTabState,
+  migrateV2ToV3State,
   normalizeTabState,
+  type InstalledWidgetRecord,
   type LegacyTabState,
   type LayoutSettings,
   type SearchProviderId,
   type ShortcutPage,
-  type TabState
+  type TabState,
+  type TabStateV2
 } from "../domain/tabState";
 import type { ThemeId } from "../domain/themes";
-import { createExtensionStateStorage } from "../infrastructure/extensionStorage";
+import { isCoreWidgetId } from "../domain/widgetContract";
+import type { WidgetRepoRecord } from "../domain/widgetRepo";
+import { createExtensionStateStorage, isSelfStorageWrite } from "../infrastructure/extensionStorage";
+import { subscribeStorageChanges } from "../infrastructure/extensionApi";
 import { useHydrationStore } from "./useHydrationStore";
 
 const storageKey = "snapTabState";
@@ -27,6 +34,25 @@ type TabStoreState = TabState & {
   setTheme: (themeId: ThemeId) => void;
   setWallpaper: (wallpaper: TabState["wallpaper"]) => void;
   setWidgetOpacity: (opacity: number) => void;
+  addWidgetRepo: (repo: WidgetRepoRecord) => void;
+  removeWidgetRepo: (repoId: string) => void;
+  setWidgetRepoEnabled: (repoId: string, enabled: boolean) => void;
+  updateWidgetRepoStatus: (repoId: string, patch: Partial<Omit<WidgetRepoRecord, "id" | "url">>) => void;
+  installWidget: (
+    record: InstalledWidgetRecord,
+    placement: WidgetPlacement,
+    defaultSettings: Record<string, unknown> & { visual: TabState["canvas"]["widgets"]["search"]["settings"]["visual"] }
+  ) => void;
+  uninstallWidget: (widgetId: string) => void;
+  resetWidgetDataInState: (
+    widgetId: string,
+    defaultSettings: Record<string, unknown> & { visual: TabState["canvas"]["widgets"]["search"]["settings"]["visual"] },
+    placement?: WidgetPlacement
+  ) => void;
+  updateWidgetSetting: (widgetId: string, key: string, value: unknown) => void;
+  updateWidgetSettings: (widgetId: string, patch: Record<string, unknown>) => void;
+  setWidgetPlacement: (widgetId: string, placement: WidgetPlacement) => void;
+  setWidgetEnabledState: (widgetId: string, enabled: boolean, placement?: WidgetPlacement) => void;
 };
 
 export const useTabStore = create<TabStoreState>()(
@@ -67,12 +93,133 @@ export const useTabStore = create<TabStoreState>()(
       setWidgetOpacity: (opacity) =>
         set((draft) => {
           draft.widgetOpacity = Math.min(100, Math.max(0, Math.round(opacity)));
+        }),
+      addWidgetRepo: (repo) =>
+        set((draft) => {
+          if (draft.widgetRepos.some((existing) => existing.url === repo.url)) {
+            return;
+          }
+          draft.widgetRepos.push(repo);
+        }),
+      removeWidgetRepo: (repoId) =>
+        set((draft) => {
+          draft.widgetRepos = draft.widgetRepos.filter((repo) => repo.isDefault || repo.id !== repoId);
+        }),
+      setWidgetRepoEnabled: (repoId, enabled) =>
+        set((draft) => {
+          const repo = draft.widgetRepos.find((item) => item.id === repoId);
+          if (repo) {
+            repo.enabled = enabled;
+          }
+        }),
+      updateWidgetRepoStatus: (repoId, patch) =>
+        set((draft) => {
+          const repo = draft.widgetRepos.find((item) => item.id === repoId);
+          if (repo) {
+            Object.assign(repo, patch);
+          }
+        }),
+      installWidget: (record, placement, defaultSettings) =>
+        set((draft) => {
+          const existing = draft.canvas.widgets[record.id];
+          draft.installedWidgets[record.id] = {
+            ...record,
+            installed: true,
+            pendingSync: false
+          };
+
+          if (existing) {
+            // Reinstalling restores preserved settings and last placement!
+            existing.enabled = true;
+            existing.settings = {
+              ...defaultSettings,
+              ...existing.settings,
+              visual: existing.settings.visual ?? defaultSettings.visual
+            };
+          } else {
+            draft.canvas.widgets[record.id] = {
+              type: record.id,
+              enabled: true,
+              placement,
+              settings: defaultSettings
+            };
+          }
+        }),
+      uninstallWidget: (widgetId) =>
+        set((draft) => {
+          if (isCoreWidgetId(widgetId)) {
+            return;
+          }
+
+          // Soft uninstall: preserve settings & placement so reinstalling restores user setup.
+          const record = draft.installedWidgets[widgetId];
+          if (record) {
+            record.installed = false;
+          }
+          const widget = draft.canvas.widgets[widgetId];
+          if (widget) {
+            widget.enabled = false;
+          }
+        }),
+      resetWidgetDataInState: (widgetId, defaultSettings, placement) =>
+        set((draft) => {
+          const widget = draft.canvas.widgets[widgetId];
+          if (!widget) {
+            return;
+          }
+          widget.settings = defaultSettings;
+          if (placement) {
+            widget.placement = placement;
+          }
+        }),
+      updateWidgetSetting: (widgetId, key, value) =>
+        set((draft) => {
+          const widget = draft.canvas.widgets[widgetId];
+          if (!widget) {
+            return;
+          }
+          (widget.settings as Record<string, unknown>)[key] = value;
+          if (widgetId === "search" && key === "searchProvider") {
+            draft.searchProvider = value as SearchProviderId;
+          }
+        }),
+      updateWidgetSettings: (widgetId, patch) =>
+        set((draft) => {
+          const widget = draft.canvas.widgets[widgetId];
+          if (!widget) {
+            return;
+          }
+          widget.settings = {
+            ...widget.settings,
+            ...patch
+          };
+          if (widgetId === "search" && typeof patch.searchProvider === "string") {
+            draft.searchProvider = patch.searchProvider as SearchProviderId;
+          }
+        }),
+      setWidgetPlacement: (widgetId, placement) =>
+        set((draft) => {
+          const widget = draft.canvas.widgets[widgetId];
+          if (widget) {
+            widget.placement = placement;
+          }
+        }),
+      setWidgetEnabledState: (widgetId, enabled, placement) =>
+        set((draft) => {
+          const widget = draft.canvas.widgets[widgetId];
+          if (!widget) {
+            return;
+          }
+          if (placement) {
+            widget.placement = placement;
+          }
+          widget.enabled = enabled;
         })
     })),
     {
       name: storageKey,
       storage: createJSONStorage(() => createExtensionStateStorage({ legacyStorageKey, getSchemaVersion })),
-      version: 2,
+      version: 3,
       partialize: (state) => stripActions(state),
       merge: (persistedState, currentState) => ({
         ...currentState,
@@ -87,32 +234,36 @@ export const useTabStore = create<TabStoreState>()(
 
         hydration.markHydrated();
       },
-      migrate: (persistedState, version) =>
-        version === 1
-          ? migrateLegacyTabState(persistedState as Partial<LegacyTabState>)
-          : normalizeTabState(persistedState as Partial<TabState>)
+      migrate: (persistedState, version) => {
+        if (version <= 1) {
+          return migrateLegacyTabState(persistedState as Partial<LegacyTabState>);
+        }
+        if (version === 2) {
+          return migrateV2ToV3State(persistedState as Partial<TabStateV2>);
+        }
+        return normalizeTabState(persistedState as Partial<TabState>);
+      }
     }
   )
 );
 
 export function subscribeToExternalTabStateChanges() {
-  const chromeStorage = typeof chrome !== "undefined" ? chrome.storage : undefined;
-  const handleChromeStorageChange = (changes: Record<string, unknown>, areaName: string) => {
-    if (areaName === "local" && changes[storageKey]) {
+  const unsubscribeExtension = subscribeStorageChanges((changes, areaName) => {
+    const change = changes[storageKey] as { newValue?: unknown } | undefined;
+    if (areaName === "local" && change && !isSelfStorageWrite(storageKey, change.newValue)) {
       void useTabStore.persist.rehydrate();
     }
-  };
+  });
   const handleLocalStorageChange = (event: StorageEvent) => {
     if (event.key === storageKey) {
       void useTabStore.persist.rehydrate();
     }
   };
 
-  chromeStorage?.onChanged?.addListener(handleChromeStorageChange);
   window.addEventListener("storage", handleLocalStorageChange);
 
   return () => {
-    chromeStorage?.onChanged?.removeListener(handleChromeStorageChange);
+    unsubscribeExtension();
     window.removeEventListener("storage", handleLocalStorageChange);
   };
 }
@@ -127,7 +278,9 @@ function stripActions(state: TabStoreState): TabState {
     wallpaper: state.wallpaper,
     widgetOpacity: state.widgetOpacity,
     tiles: state.tiles,
-    pages: state.pages
+    pages: state.pages,
+    widgetRepos: state.widgetRepos,
+    installedWidgets: state.installedWidgets
   };
 }
 

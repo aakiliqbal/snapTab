@@ -1,21 +1,29 @@
 import type { BrandIconId } from "./brandIcons";
 import {
+  DEFAULT_AI_AGENTS,
   MIN_WIDGET_SPAN,
   defaultCanvasState,
+  defaultWidgetVisualSettings,
+  type AiAgentConfig,
   type CanvasState,
-  type DateTimeClockMode,
-  type DateTimeDateMode,
-  type DateTimeDateOrder,
-  type DateTimeFormat,
-  type DateTimeShortSeparator,
-  type RssDisplayMode,
-  type RssFeedMode,
+  type CanvasWidgets,
+  type SearchMode,
   type ShortcutPageAnimation,
-  type WeatherDisplayMode,
-  type WeatherUnits
+  type WidgetInstance,
+  type WidgetPlacement,
+  type WidgetVisualSettings
 } from "./canvas";
-import { createRssFeedId, normalizeFeedUrl } from "./rss";
+
+export { DEFAULT_AI_AGENTS, type AiAgentConfig, type SearchMode };
+import { CORE_WIDGET_MANIFESTS } from "./coreWidgets";
 import { defaultThemeId, isThemeId, type ThemeId } from "./themes";
+import { DEFAULT_LIVE_BACKGROUND_ID, isLiveBackgroundId } from "../ui/wallpaper/liveBackgrounds";
+import { isSafeHttpUrl, isValidWidgetId, type WidgetManifest } from "./widgetContract";
+import {
+  OFFICIAL_WIDGET_REPO_ID,
+  defaultOfficialWidgetRepo,
+  type WidgetRepoRecord
+} from "./widgetRepo";
 
 export type SearchProviderId = "google" | "bing" | "yahoo" | "yandex" | "duckduckgo";
 export type SearchVerticalId = "web" | "images" | "news" | "video" | "maps";
@@ -85,23 +93,41 @@ export type LayoutSettings = {
   gridLayout: GridLayoutSettings;
 };
 
+export type InstalledWidgetRecord = {
+  id: string;
+  installed: boolean;
+  installedAt: string | null;
+  repoId: string | null;
+  manifest?: WidgetManifest;
+  pendingSync?: boolean;
+};
+
+export type LiveWallpaperConfig = {
+  preset?: string;
+  speed?: number;
+  mouseInteraction?: boolean;
+};
+
 export type TabState = {
-  schemaVersion: 2;
+  schemaVersion: 3;
   searchProvider: SearchProviderId;
   layout: LayoutSettings;
   themeId: ThemeId;
   canvas: CanvasState;
   wallpaper: {
-    type: "none" | "dataUrl" | "image" | "video";
+    type: "none" | "dataUrl" | "image" | "video" | "live";
     value: string | null;
     mediaId: string | null;
     dim: number;
     blur: number;
+    liveConfig?: LiveWallpaperConfig;
   };
   /** Global opacity multiplier (0-100) applied to every widget background. */
   widgetOpacity: number;
   tiles: Record<TileId, Tile>;
   pages: ShortcutPage[];
+  widgetRepos: WidgetRepoRecord[];
+  installedWidgets: Record<string, InstalledWidgetRecord>;
 };
 
 type LegacyShortcut = Omit<Shortcut, "kind"> & { kind?: "shortcut" };
@@ -116,11 +142,15 @@ type LegacyTopLevelTile = {
   id: string;
 };
 
-export type LegacyTabState = Omit<TabState, "schemaVersion" | "tiles" | "pages"> & {
+export type LegacyTabState = Omit<TabState, "schemaVersion" | "tiles" | "pages" | "widgetRepos" | "installedWidgets"> & {
   schemaVersion: 1;
   quickLinks: LegacyShortcut[];
   folders: LegacyFolder[];
   topLevelTiles?: LegacyTopLevelTile[];
+};
+
+export type TabStateV2 = Omit<TabState, "schemaVersion" | "widgetRepos" | "installedWidgets"> & {
+  schemaVersion: 2;
 };
 
 export const searchVerticals: Record<SearchVerticalId, { label: string }> = {
@@ -195,6 +225,33 @@ export function buildSearchUrl(providerId: SearchProviderId, verticalId: SearchV
   return `${urlPrefix}${encodeURIComponent(query)}`;
 }
 
+export function buildAiAgentUrl(agent: AiAgentConfig, query: string): string {
+  const encoded = encodeURIComponent(query);
+  const template = agent.urlTemplate.trim();
+  const candidate = template.includes("{q}")
+    ? template.replaceAll("{q}", encoded)
+    : `${template}${encoded}`;
+  return isSafeHttpUrl(candidate) ? candidate : "https://www.google.com/search?q=" + encoded;
+}
+
+export function createAiAgentId(label: string, existingIds: string[] = []): string {
+  const base = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 24) || "agent";
+  const taken = new Set(existingIds);
+  if (!taken.has(base)) {
+    return base;
+  }
+  let index = 2;
+  while (taken.has(`${base}-${index}`)) {
+    index += 1;
+  }
+  return `${base}-${index}`;
+}
+
 export const gridLayoutPresets: Record<GridLayoutPresetId, { label: string; rows: number; columns: number }> = {
   "2x4": { label: "2x4", rows: 2, columns: 4 },
   "2x5": { label: "2x5", rows: 2, columns: 5 },
@@ -227,10 +284,10 @@ const defaultLayout: LayoutSettings = {
 };
 
 const defaultWallpaper: TabState["wallpaper"] = {
-  type: "none",
-  value: null,
+  type: "live",
+  value: DEFAULT_LIVE_BACKGROUND_ID,
   mediaId: null,
-  dim: 40,
+  dim: 25,
   blur: 0
 };
 
@@ -263,8 +320,27 @@ const defaultFolder: Folder = {
   childIds: ["work-notion", "work-reddit"]
 };
 
+export const defaultInstalledWidgets: Record<string, InstalledWidgetRecord> = {
+  search: {
+    id: "search",
+    installed: true,
+    installedAt: null,
+    repoId: null,
+    manifest: CORE_WIDGET_MANIFESTS.search
+  },
+  shortcutGrid: {
+    id: "shortcutGrid",
+    installed: true,
+    installedAt: null,
+    repoId: null,
+    manifest: CORE_WIDGET_MANIFESTS.shortcutGrid
+  }
+};
+
+export const defaultWidgetRepos: WidgetRepoRecord[] = [{ ...defaultOfficialWidgetRepo }];
+
 export const defaultTabState: TabState = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   searchProvider: "google",
   layout: defaultLayout,
   themeId: defaultThemeId,
@@ -291,7 +367,9 @@ export const defaultTabState: TabState = {
         "work-folder"
       ]
     }
-  ]
+  ],
+  widgetRepos: defaultWidgetRepos,
+  installedWidgets: defaultInstalledWidgets
 };
 
 export function createShortcut(
@@ -361,7 +439,7 @@ export function migrateLegacyTabState(value: Partial<LegacyTabState> | null | un
   return normalizeTabState({
     ...defaultTabState,
     ...value,
-    schemaVersion: 2,
+    schemaVersion: 3,
     layout: {
       ...defaultTabState.layout,
       ...(value.layout ?? {}),
@@ -374,14 +452,48 @@ export function migrateLegacyTabState(value: Partial<LegacyTabState> | null | un
   });
 }
 
-export function normalizeTabState(value: Partial<TabState>): TabState {
+export function migrateV2ToV3State(value: Partial<TabStateV2>): TabState {
+  const normalized = normalizeTabState({
+    ...(value as unknown as Partial<TabState>),
+    schemaVersion: 3
+  });
+
+  // Preserve any legacy v2 external widgets (weather, dateTime, rss) as pending sync so zero user data is lost.
+  const installedWidgets: Record<string, InstalledWidgetRecord> = { ...normalized.installedWidgets };
+  for (const widgetId of Object.keys(normalized.canvas.widgets)) {
+    if (widgetId === "search" || widgetId === "shortcutGrid") {
+      continue;
+    }
+
+    if (!installedWidgets[widgetId]) {
+      installedWidgets[widgetId] = {
+        id: widgetId,
+        installed: true,
+        installedAt: null,
+        repoId: OFFICIAL_WIDGET_REPO_ID,
+        pendingSync: true
+      };
+    }
+  }
+
+  return {
+    ...normalized,
+    schemaVersion: 3,
+    installedWidgets
+  };
+}
+
+export function normalizeTabState(value: Partial<TabState> & { schemaVersion?: number }): TabState {
   const tiles = isRecord(value.tiles) ? normalizeTiles(value.tiles) : defaultTabState.tiles;
   const pages = normalizeShortcutPages(value.pages, tiles);
+  const canvas = normalizeCanvasState(value.canvas, value);
+  const widgetRepos = normalizeWidgetRepos(value.widgetRepos);
+  const installedWidgets = normalizeInstalledWidgets(value.installedWidgets, canvas.widgets);
 
   return {
     ...defaultTabState,
     ...value,
-    schemaVersion: 2,
+    schemaVersion: 3,
     searchProvider: isSearchProviderId(value.searchProvider) ? value.searchProvider : defaultTabState.searchProvider,
     themeId: isThemeId(value.themeId) ? value.themeId : defaultTabState.themeId,
     layout: {
@@ -389,12 +501,115 @@ export function normalizeTabState(value: Partial<TabState>): TabState {
       ...(value.layout ?? {}),
       gridLayout: normalizeGridLayout(value.layout?.gridLayout, value.layout)
     },
-    canvas: normalizeCanvasState(value.canvas, value),
+    canvas,
     wallpaper: normalizeWallpaper(value.wallpaper),
     widgetOpacity: clampInteger(value.widgetOpacity, 0, 100, defaultTabState.widgetOpacity),
     tiles,
-    pages
+    pages,
+    widgetRepos,
+    installedWidgets
   };
+}
+
+function normalizeWidgetRepos(value: unknown): WidgetRepoRecord[] {
+  const repos: WidgetRepoRecord[] = [];
+  const seenUrls = new Set<string>();
+  const seenIds = new Set<string>();
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (!isRecord(item) || typeof item.url !== "string" || !isSafeHttpUrl(item.url, true)) {
+        continue;
+      }
+
+      if (seenUrls.has(item.url)) {
+        continue;
+      }
+
+      const id =
+        typeof item.id === "string" && isValidWidgetId(item.id) && !seenIds.has(item.id)
+          ? item.id
+          : `repo-${repos.length + 1}`;
+      seenUrls.add(item.url);
+      seenIds.add(id);
+
+      repos.push({
+        id,
+        url: item.url,
+        name: typeof item.name === "string" && item.name.trim() ? item.name.trim().slice(0, 80) : id,
+        ...(typeof item.description === "string" ? { description: item.description.slice(0, 280) } : {}),
+        ...(typeof item.homepage === "string" && isSafeHttpUrl(item.homepage, true) ? { homepage: item.homepage } : {}),
+        enabled: typeof item.enabled === "boolean" ? item.enabled : true,
+        isDefault: item.isDefault === true || id === OFFICIAL_WIDGET_REPO_ID,
+        lastFetchedAt: typeof item.lastFetchedAt === "string" ? item.lastFetchedAt : null,
+        lastError: typeof item.lastError === "string" ? item.lastError : null
+      });
+    }
+  }
+
+  // Always ensure the default official repository exists so users can fetch official widgets out of the box.
+  if (!repos.some((repo) => repo.id === OFFICIAL_WIDGET_REPO_ID || repo.isDefault)) {
+    repos.unshift({ ...defaultOfficialWidgetRepo });
+  }
+
+  return repos;
+}
+
+function normalizeInstalledWidgets(
+  value: unknown,
+  canvasWidgets: CanvasWidgets
+): Record<string, InstalledWidgetRecord> {
+  const records: Record<string, InstalledWidgetRecord> = {
+    search: {
+      id: "search",
+      installed: true,
+      installedAt: null,
+      repoId: null,
+      manifest: CORE_WIDGET_MANIFESTS.search
+    },
+    shortcutGrid: {
+      id: "shortcutGrid",
+      installed: true,
+      installedAt: null,
+      repoId: null,
+      manifest: CORE_WIDGET_MANIFESTS.shortcutGrid
+    }
+  };
+
+  if (isRecord(value)) {
+    for (const [key, raw] of Object.entries(value)) {
+      if (key === "search" || key === "shortcutGrid" || !isValidWidgetId(key) || !isRecord(raw)) {
+        continue;
+      }
+
+      const manifest = isRecord(raw.manifest) ? (raw.manifest as unknown as WidgetManifest) : undefined;
+      records[key] = {
+        id: key,
+        installed: typeof raw.installed === "boolean" ? raw.installed : true,
+        installedAt: typeof raw.installedAt === "string" ? raw.installedAt : null,
+        repoId: typeof raw.repoId === "string" ? raw.repoId : null,
+        ...(manifest ? { manifest } : {}),
+        ...(raw.pendingSync === true ? { pendingSync: true } : {})
+      };
+    }
+  }
+
+  // Keep records for any external widgets already stored on the canvas (e.g., from a v2 backup or migration).
+  for (const widgetId of Object.keys(canvasWidgets)) {
+    if (widgetId === "search" || widgetId === "shortcutGrid" || records[widgetId]) {
+      continue;
+    }
+
+    records[widgetId] = {
+      id: widgetId,
+      installed: true,
+      installedAt: null,
+      repoId: OFFICIAL_WIDGET_REPO_ID,
+      pendingSync: true
+    };
+  }
+
+  return records;
 }
 
 function normalizeWallpaper(value: unknown): TabState["wallpaper"] {
@@ -404,6 +619,29 @@ function normalizeWallpaper(value: unknown): TabState["wallpaper"] {
   const mediaId = typeof record.mediaId === "string" && record.mediaId ? record.mediaId : null;
   const dataUrl = typeof record.value === "string" && record.value ? record.value : null;
 
+  if (record.type === "live") {
+    const resolvedId = isLiveBackgroundId(record.value) ? record.value : DEFAULT_LIVE_BACKGROUND_ID;
+    const rawConfig = isRecord(record.liveConfig) ? record.liveConfig : {};
+    const liveConfig: LiveWallpaperConfig = {};
+    if (typeof rawConfig.preset === "string" && rawConfig.preset.trim() && resolvedId === record.value) {
+      liveConfig.preset = rawConfig.preset.trim().slice(0, 40);
+    }
+    if (typeof rawConfig.speed === "number" && Number.isFinite(rawConfig.speed)) {
+      liveConfig.speed = Math.min(2.5, Math.max(0.2, Number(rawConfig.speed.toFixed(2))));
+    }
+    if (typeof rawConfig.mouseInteraction === "boolean") {
+      liveConfig.mouseInteraction = rawConfig.mouseInteraction;
+    }
+    return {
+      type: "live",
+      value: resolvedId,
+      mediaId: null,
+      dim,
+      blur,
+      ...(Object.keys(liveConfig).length > 0 ? { liveConfig } : {})
+    };
+  }
+
   if (record.type === "dataUrl" && dataUrl) {
     return { type: "dataUrl", value: dataUrl, mediaId, dim, blur };
   }
@@ -412,8 +650,10 @@ function normalizeWallpaper(value: unknown): TabState["wallpaper"] {
     return { type: record.type, value: null, mediaId, dim, blur };
   }
 
-  // A legacy inline wallpaper whose value was cleared but whose asset survived
-  // can still be rendered as an image.
+  if ((record.type === "image" || record.type === "video") && !mediaId && dataUrl && isSafeHttpUrl(dataUrl)) {
+    return { type: record.type, value: dataUrl, mediaId: null, dim, blur };
+  }
+
   if (record.type === "dataUrl" && mediaId) {
     return { type: "image", value: null, mediaId, dim, blur };
   }
@@ -421,7 +661,10 @@ function normalizeWallpaper(value: unknown): TabState["wallpaper"] {
   return { type: "none", value: null, mediaId: null, dim, blur };
 }
 
-export function normalizeCanvasState(value: unknown, fallbackState?: Partial<TabState> | Partial<LegacyTabState>): CanvasState {
+export function normalizeCanvasState(
+  value: unknown,
+  fallbackState?: { layout?: Partial<LayoutSettings>; searchProvider?: SearchProviderId }
+): CanvasState {
   const fallback = defaultTabState.canvas;
   const legacyLayout = fallbackState?.layout;
   const legacySearchProvider = isSearchProviderId(fallbackState?.searchProvider)
@@ -438,7 +681,6 @@ export function normalizeCanvasState(value: unknown, fallbackState?: Partial<Tab
           settings: {
             ...fallback.widgets.search.settings,
             searchProvider: legacySearchProvider,
-            searchVertical: fallback.widgets.search.settings.searchVertical,
             showProviderTabs: legacyLayout?.hideSearchCategory === true ? false : fallback.widgets.search.settings.showProviderTabs,
             showSearchMark: legacyLayout?.hideSearchButton === true ? false : fallback.widgets.search.settings.showSearchMark,
             opacity: clampInteger(legacyLayout?.searchBoxOpacity, 0, 100, fallback.widgets.search.settings.opacity),
@@ -464,23 +706,56 @@ export function normalizeCanvasState(value: unknown, fallbackState?: Partial<Tab
             ),
             showLabels: legacyLayout?.showLabels ?? fallback.widgets.shortcutGrid.settings.showLabels
           }
-        },
-        weather: fallback.widgets.weather,
-        dateTime: fallback.widgets.dateTime,
-        rss: fallback.widgets.rss
+        }
       }
     };
   }
 
-  const widgets = isRecord(value.widgets) ? value.widgets : {};
+  const rawWidgets = isRecord(value.widgets) ? value.widgets : {};
+  const widgets: CanvasWidgets = {
+    search: normalizeSearchWidget(rawWidgets.search, fallback.widgets.search, legacySearchProvider),
+    shortcutGrid: normalizeShortcutGridWidget(rawWidgets.shortcutGrid, fallback.widgets.shortcutGrid)
+  };
+
+  for (const [widgetId, rawWidget] of Object.entries(rawWidgets)) {
+    if (widgetId === "search" || widgetId === "shortcutGrid" || !isValidWidgetId(widgetId)) {
+      continue;
+    }
+
+    const normalized = normalizeDynamicWidget(widgetId, rawWidget);
+    if (normalized) {
+      widgets[widgetId] = normalized;
+    }
+  }
+
   return {
     targetCellSize: clampInteger(value.targetCellSize, 48, 72, fallback.targetCellSize),
-    widgets: {
-      search: normalizeSearchWidget(widgets.search, fallback.widgets.search, legacySearchProvider),
-      shortcutGrid: normalizeShortcutGridWidget(widgets.shortcutGrid, fallback.widgets.shortcutGrid),
-      weather: normalizeWeatherWidget(widgets.weather, fallback.widgets.weather),
-      dateTime: normalizeDateTimeWidget(widgets.dateTime, fallback.widgets.dateTime),
-      rss: normalizeRssWidget(widgets.rss, fallback.widgets.rss)
+    widgets
+  };
+}
+
+function normalizeDynamicWidget(widgetId: string, value: unknown): WidgetInstance | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const rawSettings = isRecord(value.settings) ? value.settings : {};
+  const visual = normalizeWidgetVisualSettings(rawSettings.visual, {
+    ...defaultWidgetVisualSettings,
+    showBackground: true,
+    backgroundOpacity: 26,
+    radius: 22,
+    padding: 12
+  });
+
+  const fallbackPlacement: WidgetPlacement = { x: 0, y: 0, width: 6, height: 4, zIndex: 8 };
+  return {
+    type: widgetId,
+    enabled: typeof value.enabled === "boolean" ? value.enabled : true,
+    placement: normalizeWidgetPlacement(value.placement, fallbackPlacement),
+    settings: {
+      ...rawSettings,
+      visual
     }
   };
 }
@@ -495,14 +770,26 @@ function normalizeSearchWidget(
   }
 
   const settings = isRecord(value.settings) ? value.settings : {};
+  const aiAgents = normalizeAiAgents(settings.aiAgents, fallback.settings.aiAgents);
+  const requestedAgentId = typeof settings.activeAiAgentId === "string" ? settings.activeAiAgentId : fallback.settings.activeAiAgentId;
+  const activeAiAgentId = aiAgents.some((agent) => agent.id === requestedAgentId)
+    ? requestedAgentId
+    : (aiAgents[0]?.id ?? "gemini");
+
   return {
     type: "search",
     enabled: typeof value.enabled === "boolean" ? value.enabled : fallback.enabled,
-    placement: normalizeSearchWidgetPlacement(value.placement, fallback.placement),
+    placement: {
+      ...normalizeWidgetPlacement(value.placement, fallback.placement),
+      height: 1
+    },
     settings: {
       ...fallback.settings,
       searchProvider: isSearchProviderId(settings.searchProvider) ? settings.searchProvider : fallbackSearchProvider,
       searchVertical: isSearchVerticalId(settings.searchVertical) ? settings.searchVertical : fallback.settings.searchVertical,
+      searchMode: isSearchMode(settings.searchMode) ? settings.searchMode : fallback.settings.searchMode,
+      activeAiAgentId,
+      aiAgents,
       showProviderTabs:
         typeof settings.showProviderTabs === "boolean" ? settings.showProviderTabs : fallback.settings.showProviderTabs,
       showSearchMark: typeof settings.showSearchMark === "boolean" ? settings.showSearchMark : fallback.settings.showSearchMark,
@@ -510,13 +797,6 @@ function normalizeSearchWidget(
       radius: clampInteger(settings.radius, 0, 100, fallback.settings.radius),
       visual: normalizeWidgetVisualSettings(settings.visual, fallback.settings.visual)
     }
-  };
-}
-
-function normalizeSearchWidgetPlacement(value: unknown, fallback: CanvasState["widgets"]["search"]["placement"]) {
-  return {
-    ...normalizeWidgetPlacement(value, fallback),
-    height: 1
   };
 }
 
@@ -547,161 +827,7 @@ function normalizeShortcutGridWidget(
   };
 }
 
-function normalizeWeatherWidget(
-  value: unknown,
-  fallback: CanvasState["widgets"]["weather"]
-): CanvasState["widgets"]["weather"] {
-  if (!isRecord(value)) {
-    return fallback;
-  }
-
-  const settings = isRecord(value.settings) ? value.settings : {};
-  return {
-    type: "weather",
-    enabled: typeof value.enabled === "boolean" ? value.enabled : fallback.enabled,
-    placement: normalizeWidgetPlacement(value.placement, fallback.placement),
-    settings: {
-      ...fallback.settings,
-      locationName: normalizeLocationName(settings.locationName, fallback.settings.locationName),
-      latitude: clampNumber(settings.latitude, -90, 90, fallback.settings.latitude),
-      longitude: clampNumber(settings.longitude, -180, 180, fallback.settings.longitude),
-      units: isWeatherUnits(settings.units) ? settings.units : fallback.settings.units,
-      displayMode: isWeatherDisplayMode(settings.displayMode) ? settings.displayMode : fallback.settings.displayMode,
-      showFeelsLike: typeof settings.showFeelsLike === "boolean" ? settings.showFeelsLike : fallback.settings.showFeelsLike,
-      showHumidity: typeof settings.showHumidity === "boolean" ? settings.showHumidity : fallback.settings.showHumidity,
-      showWind: typeof settings.showWind === "boolean" ? settings.showWind : fallback.settings.showWind,
-      showPrecipitation:
-        typeof settings.showPrecipitation === "boolean" ? settings.showPrecipitation : fallback.settings.showPrecipitation,
-      refreshMinutes: clampInteger(settings.refreshMinutes, 5, 120, fallback.settings.refreshMinutes),
-      visual: normalizeWidgetVisualSettings(settings.visual, fallback.settings.visual)
-    }
-  };
-}
-
-function normalizeDateTimeWidget(
-  value: unknown,
-  fallback: CanvasState["widgets"]["dateTime"]
-): CanvasState["widgets"]["dateTime"] {
-  if (!isRecord(value)) {
-    return fallback;
-  }
-
-  const settings = isRecord(value.settings) ? value.settings : {};
-  return {
-    type: "dateTime",
-    enabled: typeof value.enabled === "boolean" ? value.enabled : fallback.enabled,
-    placement: normalizeWidgetPlacement(value.placement, fallback.placement),
-    settings: {
-      ...fallback.settings,
-      clockMode: isDateTimeClockMode(settings.clockMode) ? settings.clockMode : fallback.settings.clockMode,
-      timeFormat: isDateTimeFormat(settings.timeFormat) ? settings.timeFormat : fallback.settings.timeFormat,
-      showSeconds: typeof settings.showSeconds === "boolean" ? settings.showSeconds : fallback.settings.showSeconds,
-      padHour: typeof settings.padHour === "boolean" ? settings.padHour : fallback.settings.padHour,
-      dateMode: isDateTimeDateMode(settings.dateMode) ? settings.dateMode : fallback.settings.dateMode,
-      dateOrder: isDateTimeDateOrder(settings.dateOrder) ? settings.dateOrder : fallback.settings.dateOrder,
-      shortSeparator: isDateTimeShortSeparator(settings.shortSeparator)
-        ? settings.shortSeparator
-        : fallback.settings.shortSeparator,
-      showWeekday: typeof settings.showWeekday === "boolean" ? settings.showWeekday : fallback.settings.showWeekday,
-      showOrdinalDay:
-        typeof settings.showOrdinalDay === "boolean" ? settings.showOrdinalDay : fallback.settings.showOrdinalDay,
-      showWeekNumber:
-        typeof settings.showWeekNumber === "boolean" ? settings.showWeekNumber : fallback.settings.showWeekNumber,
-      padDate: typeof settings.padDate === "boolean" ? settings.padDate : fallback.settings.padDate,
-      timezone: normalizeTimezone(settings.timezone, fallback.settings.timezone),
-      hourColor: normalizeColorString(settings.hourColor, fallback.settings.hourColor),
-      minuteColor: normalizeColorString(settings.minuteColor, fallback.settings.minuteColor),
-      secondColor: normalizeColorString(settings.secondColor, fallback.settings.secondColor),
-      visual: normalizeWidgetVisualSettings(settings.visual, fallback.settings.visual)
-    }
-  };
-}
-
-function normalizeRssWidget(value: unknown, fallback: CanvasState["widgets"]["rss"]): CanvasState["widgets"]["rss"] {
-  if (!isRecord(value)) {
-    return fallback;
-  }
-
-  const settings = isRecord(value.settings) ? value.settings : {};
-  const feeds = normalizeRssFeeds(settings.feeds, fallback.settings.feeds);
-  const selectedFeedId = normalizeSelectedRssFeedId(settings.selectedFeedId, feeds, fallback.settings.selectedFeedId);
-  return {
-    type: "rss",
-    enabled: typeof value.enabled === "boolean" ? value.enabled : fallback.enabled,
-    placement: normalizeWidgetPlacement(value.placement, fallback.placement),
-    settings: {
-      ...fallback.settings,
-      feeds,
-      feedMode: isRssFeedMode(settings.feedMode) ? settings.feedMode : fallback.settings.feedMode,
-      selectedFeedId,
-      displayMode: isRssDisplayMode(settings.displayMode) ? settings.displayMode : fallback.settings.displayMode,
-      maxItems: clampInteger(settings.maxItems, 1, 20, fallback.settings.maxItems),
-      maxItemsPerFeed: clampInteger(settings.maxItemsPerFeed, 1, 10, fallback.settings.maxItemsPerFeed),
-      refreshMinutes: clampInteger(settings.refreshMinutes, 5, 240, fallback.settings.refreshMinutes),
-      showSource: typeof settings.showSource === "boolean" ? settings.showSource : fallback.settings.showSource,
-      showSnippet: typeof settings.showSnippet === "boolean" ? settings.showSnippet : fallback.settings.showSnippet,
-      visual: normalizeWidgetVisualSettings(settings.visual, fallback.settings.visual)
-    }
-  };
-}
-
-function normalizeRssFeeds(value: unknown, fallback: CanvasState["widgets"]["rss"]["settings"]["feeds"]) {
-  if (!Array.isArray(value)) {
-    return fallback;
-  }
-
-  const seenUrls = new Set<string>();
-  const feeds: CanvasState["widgets"]["rss"]["settings"]["feeds"] = [];
-  for (const item of value) {
-    if (!isRecord(item)) {
-      continue;
-    }
-
-    const url = normalizeFeedUrl(typeof item.url === "string" ? item.url : null);
-    if (!url || seenUrls.has(url)) {
-      continue;
-    }
-
-    seenUrls.add(url);
-    const title = normalizeRssFeedTitle(item.title, url);
-    const id = typeof item.id === "string" && item.id.trim().length > 0 && item.id.length <= 80 ? item.id : createRssFeedId(url);
-    feeds.push({ id, title, url });
-    if (feeds.length >= 100) {
-      break;
-    }
-  }
-
-  return feeds;
-}
-
-function normalizeRssFeedTitle(value: unknown, url: string) {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed.length > 0 && trimmed.length <= 120) {
-      return trimmed;
-    }
-  }
-
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "RSS Feed";
-  }
-}
-
-function normalizeSelectedRssFeedId(
-  value: unknown,
-  feeds: CanvasState["widgets"]["rss"]["settings"]["feeds"],
-  fallback: string | null
-) {
-  if (typeof value !== "string") {
-    return fallback && feeds.some((feed) => feed.id === fallback) ? fallback : null;
-  }
-
-  return feeds.some((feed) => feed.id === value) ? value : null;
-}
-
-function normalizeWidgetPlacement(value: unknown, fallback: CanvasState["widgets"]["search"]["placement"]) {
+function normalizeWidgetPlacement(value: unknown, fallback: WidgetPlacement): WidgetPlacement {
   if (!isRecord(value)) {
     return fallback;
   }
@@ -732,7 +858,7 @@ function roundPlacementNumber(value: number) {
   return Math.round(value * 1000) / 1000;
 }
 
-function matchesPlacement(value: Record<string, unknown>, placement: CanvasState["widgets"]["search"]["placement"]) {
+function matchesPlacement(value: Record<string, unknown>, placement: WidgetPlacement) {
   return (
     value.x === placement.x &&
     value.y === placement.y &&
@@ -742,7 +868,7 @@ function matchesPlacement(value: Record<string, unknown>, placement: CanvasState
   );
 }
 
-function normalizeWidgetVisualSettings(value: unknown, fallback: CanvasState["widgets"]["search"]["settings"]["visual"]) {
+function normalizeWidgetVisualSettings(value: unknown, fallback: WidgetVisualSettings): WidgetVisualSettings {
   if (!isRecord(value)) {
     return fallback;
   }
@@ -802,173 +928,152 @@ export function normalizeShortcutPages(value: unknown, tiles: Record<TileId, Til
 }
 
 export function compactShortcutPages(pages: ShortcutPage[]): ShortcutPage[] {
-  const compacted = pages.filter((page) => page.tileIds.length > 0);
-  return compacted.length > 0 ? compacted : [{ id: "page-1", tileIds: [] }];
-}
-
-export function normalizeGridLayout(value: unknown, fallbackLayout?: Partial<LayoutSettings>): GridLayoutSettings {
-  const fallback = defaultTabState.layout.gridLayout;
-
-  if (!isRecord(value)) {
-    return {
-      ...fallback,
-      columns: clampInteger(fallbackLayout?.columns, 1, 8, fallback.columns),
-      columnSpacing: clampInteger(
-        fallbackLayout?.gridGap ? Math.round((fallbackLayout.gridGap / defaultTabState.layout.gridGap) * 100) : undefined,
-        0,
-        100,
-        fallback.columnSpacing
-      ),
-      lineSpacing: clampInteger(
-        fallbackLayout?.gridGap ? Math.round((fallbackLayout.gridGap / defaultTabState.layout.gridGap) * 100) : undefined,
-        0,
-        100,
-        fallback.lineSpacing
-      ),
-      iconSize: clampInteger(
-        fallbackLayout?.iconSize ? Math.round((fallbackLayout.iconSize / defaultTabState.layout.iconSize) * 100) : undefined,
-        50,
-        120,
-        fallback.iconSize
-      )
-    };
+  const nonEmpty = pages.filter((page) => page.tileIds.length > 0);
+  if (nonEmpty.length === 0) {
+    return [{ id: "page-1", tileIds: [] }];
   }
 
-  const presetId = isGridLayoutPresetId(value.presetId) ? value.presetId : fallback.presetId;
+  return nonEmpty;
+}
+
+function getUniquePageId(value: unknown, index: number, seenPageIds: Set<string>): string {
+  const baseId = typeof value === "string" && value.trim() ? value.trim() : `page-${index + 1}`;
+  let candidate = baseId;
+  let counter = 2;
+  while (seenPageIds.has(candidate)) {
+    candidate = `page-${counter}`;
+    counter += 1;
+  }
+
+  seenPageIds.add(candidate);
+  return candidate;
+}
+
+function normalizeGridLayout(
+  gridLayout: Partial<GridLayoutSettings> | undefined,
+  layout: Partial<LayoutSettings> | undefined
+): GridLayoutSettings {
+  const defaultGrid = defaultTabState.layout.gridLayout;
+  const presetId = isGridLayoutPresetId(gridLayout?.presetId) ? gridLayout.presetId : defaultGrid.presetId;
   const preset = gridLayoutPresets[presetId];
-  const mode = value.mode === "custom" ? "custom" : "preset";
+  const mode = gridLayout?.mode === "custom" ? "custom" : "preset";
+
+  const rows = mode === "preset" ? preset.rows : clampInteger(gridLayout?.rows, 1, 6, defaultGrid.rows);
+  const columns =
+    mode === "preset"
+      ? preset.columns
+      : clampInteger(gridLayout?.columns ?? layout?.columns, 2, 10, defaultGrid.columns);
 
   return {
     mode,
     presetId,
-    rows: clampInteger(value.rows, 1, 8, preset.rows),
-    columns: clampInteger(value.columns, 1, 8, preset.columns),
-    columnSpacing: clampInteger(value.columnSpacing, 0, 100, fallback.columnSpacing),
-    lineSpacing: clampInteger(value.lineSpacing, 0, 100, fallback.lineSpacing),
-    iconSize: clampInteger(value.iconSize, 50, 120, fallback.iconSize)
+    rows,
+    columns,
+    columnSpacing: clampInteger(gridLayout?.columnSpacing, 0, 100, defaultGrid.columnSpacing),
+    lineSpacing: clampInteger(gridLayout?.lineSpacing, 0, 100, defaultGrid.lineSpacing),
+    iconSize: clampInteger(gridLayout?.iconSize, 50, 220, defaultGrid.iconSize)
   };
 }
 
-function normalizeLegacyTopLevelTileIds(
-  value: unknown,
-  shortcuts: LegacyShortcut[],
-  folders: LegacyFolder[],
-  tiles: Record<TileId, Tile>
-) {
-  const shortcutIds = new Set(shortcuts.map((shortcut) => shortcut.id));
-  const folderIds = new Set(folders.map((folder) => folder.id));
-  const seen = new Set<TileId>();
-  const tileIds: TileId[] = [];
+function normalizeTiles(rawTiles: Record<string, unknown>): Record<TileId, Tile> {
+  const shortcuts: Record<TileId, Shortcut> = {};
+  const folders: Record<TileId, Folder> = {};
 
-  if (Array.isArray(value)) {
-    for (const tile of value) {
-      if (!isLegacyTopLevelTile(tile)) {
-        continue;
-      }
-
-      const exists = tile.type === "shortcut" ? shortcutIds.has(tile.id) : folderIds.has(tile.id);
-      if (!exists || !tiles[tile.id] || seen.has(tile.id)) {
-        continue;
-      }
-
-      seen.add(tile.id);
-      tileIds.push(tile.id);
-    }
-  }
-
-  for (const shortcut of shortcuts) {
-    if (tiles[shortcut.id] && !seen.has(shortcut.id)) {
-      seen.add(shortcut.id);
-      tileIds.push(shortcut.id);
-    }
-  }
-
-  for (const folder of folders) {
-    if (tiles[folder.id] && !seen.has(folder.id)) {
-      seen.add(folder.id);
-      tileIds.push(folder.id);
-    }
-  }
-
-  return tileIds;
-}
-
-function normalizeTiles(value: Record<string, unknown>): Record<TileId, Tile> {
-  const tiles: Record<TileId, Tile> = {};
-
-  for (const [id, tile] of Object.entries(value)) {
-    if (!isRecord(tile) || tile.id !== id) {
+  for (const [id, tile] of Object.entries(rawTiles)) {
+    if (!isRecord(tile) || typeof tile.id !== "string" || tile.id !== id) {
       continue;
     }
 
-    if (tile.kind === "shortcut" && typeof tile.title === "string" && typeof tile.url === "string" && isRecord(tile.icon)) {
-      tiles[id] = tile as Shortcut;
+    if (tile.kind === "shortcut" && isValidShortcut(tile)) {
+      shortcuts[id] = tile;
+      continue;
     }
 
-    if (tile.kind === "folder" && typeof tile.title === "string" && isRecord(tile.icon) && Array.isArray(tile.childIds)) {
-      tiles[id] = {
-        ...(tile as Folder),
-        childIds: uniqueStrings(tile.childIds)
+    if (tile.kind === "folder" && isValidFolder(tile)) {
+      folders[id] = {
+        ...tile,
+        childIds: Array.isArray(tile.childIds) ? tile.childIds.filter((childId): childId is string => typeof childId === "string") : []
       };
     }
   }
 
-  normalizeFolderChildren(tiles);
+  const tiles: Record<TileId, Tile> = { ...shortcuts };
+  const assignedChildren = new Set<TileId>();
 
-  return Object.keys(tiles).length > 0 ? tiles : defaultTabState.tiles;
-}
+  for (const folder of Object.values(folders)) {
+    const childIds: TileId[] = [];
+    for (const childId of folder.childIds) {
+      if (!shortcuts[childId] || assignedChildren.has(childId) || childIds.includes(childId)) {
+        continue;
+      }
 
-function normalizeFolderChildren(tiles: Record<TileId, Tile>) {
-  for (const [id, tile] of Object.entries(tiles)) {
-    if (tile.kind !== "folder") {
-      continue;
+      childIds.push(childId);
     }
 
-    tile.childIds = tile.childIds.filter((childId) => tiles[childId]?.kind === "shortcut");
-    if (tile.childIds.length < 2) {
-      delete tiles[id];
+    if (childIds.length >= 2) {
+      for (const childId of childIds) {
+        assignedChildren.add(childId);
+      }
+      tiles[folder.id] = {
+        ...folder,
+        childIds
+      };
     }
   }
-}
 
-function uniqueStrings(value: unknown[]) {
-  const seen = new Set<string>();
-  return value.filter((item): item is string => {
-    if (typeof item !== "string" || seen.has(item)) {
-      return false;
-    }
-
-    seen.add(item);
-    return true;
-  });
-}
-
-function getUniquePageId(value: unknown, index: number, seenPageIds: Set<string>) {
-  const requestedId = typeof value === "string" && value.trim() ? value : `page-${index + 1}`;
-  if (!seenPageIds.has(requestedId)) {
-    seenPageIds.add(requestedId);
-    return requestedId;
-  }
-
-  let nextIndex = index + 1;
-  let nextId = `page-${nextIndex}`;
-  while (seenPageIds.has(nextId)) {
-    nextIndex += 1;
-    nextId = `page-${nextIndex}`;
-  }
-
-  seenPageIds.add(nextId);
-  return nextId;
+  return tiles;
 }
 
 function isFolderChild(tileId: TileId, tiles: Record<TileId, Tile>) {
   return Object.values(tiles).some((tile) => tile.kind === "folder" && tile.childIds.includes(tileId));
 }
 
-function toShortcut(shortcut: LegacyShortcut): Shortcut {
+function normalizeLegacyTopLevelTileIds(
+  topLevelTiles: LegacyTopLevelTile[] | undefined,
+  legacyShortcuts: LegacyShortcut[],
+  legacyFolders: LegacyFolder[],
+  tiles: Record<TileId, Tile>
+): TileId[] {
+  const seen = new Set<TileId>();
+  const tileIds: TileId[] = [];
+
+  const pushIfValid = (id: string) => {
+    if (!seen.has(id) && tiles[id] && !isFolderChild(id, tiles)) {
+      seen.add(id);
+      tileIds.push(id);
+    }
+  };
+
+  if (Array.isArray(topLevelTiles)) {
+    for (const item of topLevelTiles) {
+      if (isRecord(item) && typeof item.id === "string") {
+        pushIfValid(item.id);
+      }
+    }
+  }
+
+  for (const shortcut of legacyShortcuts) {
+    if (isLegacyShortcut(shortcut)) {
+      pushIfValid(shortcut.id);
+    }
+  }
+
+  for (const folder of legacyFolders) {
+    if (isLegacyFolder(folder)) {
+      pushIfValid(folder.id);
+    }
+  }
+
+  return tileIds;
+}
+
+function toShortcut(value: LegacyShortcut): Shortcut {
   return {
-    ...shortcut,
-    kind: "shortcut"
+    kind: "shortcut",
+    id: value.id,
+    title: value.title,
+    url: value.url,
+    icon: value.icon
   };
 }
 
@@ -978,7 +1083,7 @@ function isLegacyShortcut(value: unknown): value is LegacyShortcut {
     typeof value.id === "string" &&
     typeof value.title === "string" &&
     typeof value.url === "string" &&
-    isRecord(value.icon)
+    isValidShortcutIcon(value.icon)
   );
 }
 
@@ -987,17 +1092,84 @@ function isLegacyFolder(value: unknown): value is LegacyFolder {
     isRecord(value) &&
     typeof value.id === "string" &&
     typeof value.title === "string" &&
-    isRecord(value.icon) &&
+    isValidFallbackIcon(value.icon) &&
     Array.isArray(value.quickLinks)
   );
 }
 
-function isLegacyTopLevelTile(value: unknown): value is LegacyTopLevelTile {
+function isValidShortcut(value: Record<string, unknown>): value is Shortcut {
+  return (
+    typeof value.id === "string" &&
+    typeof value.title === "string" &&
+    typeof value.url === "string" &&
+    isValidShortcutIcon(value.icon)
+  );
+}
+
+function isValidFolder(value: Record<string, unknown>): value is Folder {
+  return (
+    typeof value.id === "string" &&
+    typeof value.title === "string" &&
+    isValidFallbackIcon(value.icon)
+  );
+}
+
+function isValidShortcutIcon(value: unknown): value is ShortcutIcon {
+  if (!isRecord(value) || typeof value.label !== "string" || typeof value.background !== "string") {
+    return false;
+  }
+
+  return value.type === "fallback" || value.type === "image" || value.type === "brand";
+}
+
+function isValidFallbackIcon(value: unknown): value is Folder["icon"] {
   return (
     isRecord(value) &&
-    (value.type === "shortcut" || value.type === "folder") &&
-    typeof value.id === "string"
+    value.type === "fallback" &&
+    typeof value.label === "string" &&
+    typeof value.background === "string"
   );
+}
+
+function isSearchMode(value: unknown): value is SearchMode {
+  return value === "web" || value === "ai";
+}
+
+function normalizeAiAgents(value: unknown, fallback: AiAgentConfig[]): AiAgentConfig[] {
+  if (!Array.isArray(value)) {
+    return fallback.map((agent) => ({ ...agent }));
+  }
+
+  const seen = new Set<string>();
+  const normalized: AiAgentConfig[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const label = typeof item.label === "string" ? item.label.trim().slice(0, 40) : "";
+    const urlTemplate = typeof item.urlTemplate === "string" ? item.urlTemplate.trim() : "";
+    if (!id || !label || !urlTemplate || seen.has(id)) {
+      continue;
+    }
+    const testUrl = urlTemplate.includes("{q}") ? urlTemplate.replaceAll("{q}", "test") : urlTemplate;
+    if (!isSafeHttpUrl(testUrl)) {
+      continue;
+    }
+    const builtInDefaultCopy = item.builtIn === true && (id === "gemini" || id === "claude");
+    const copyToClipboard =
+      typeof item.copyToClipboard === "boolean" ? item.copyToClipboard : builtInDefaultCopy ? true : undefined;
+    seen.add(id);
+    normalized.push({
+      id,
+      label,
+      urlTemplate,
+      ...(typeof copyToClipboard === "boolean" ? { copyToClipboard } : {}),
+      ...(item.builtIn === true ? { builtIn: true } : {})
+    });
+  }
+
+  return normalized.length > 0 ? normalized : DEFAULT_AI_AGENTS.map((agent) => ({ ...agent }));
 }
 
 function isSearchProviderId(value: unknown): value is SearchProviderId {
@@ -1008,14 +1180,11 @@ function isSearchVerticalId(value: unknown): value is SearchVerticalId {
   return typeof value === "string" && value in searchVerticals;
 }
 
-function isGridLayoutPresetId(value: unknown): value is GridLayoutPresetId {
-  return typeof value === "string" && value in gridLayoutPresets;
-}
-
 function isShortcutPageAnimation(value: unknown): value is ShortcutPageAnimation {
   return (
     value === "slide" ||
     value === "cube" ||
+    value === "cylinder" ||
     value === "stack" ||
     value === "wheel" ||
     value === "accordion" ||
@@ -1024,78 +1193,24 @@ function isShortcutPageAnimation(value: unknown): value is ShortcutPageAnimation
   );
 }
 
-function isWeatherUnits(value: unknown): value is WeatherUnits {
-  return value === "celsius" || value === "fahrenheit";
+function isGridLayoutPresetId(value: unknown): value is GridLayoutPresetId {
+  return typeof value === "string" && value in gridLayoutPresets;
 }
 
-function isWeatherDisplayMode(value: unknown): value is WeatherDisplayMode {
-  return value === "compact" || value === "standard" || value === "expanded";
-}
-
-function isRssFeedMode(value: unknown): value is RssFeedMode {
-  return value === "all" || value === "selected";
-}
-
-function isRssDisplayMode(value: unknown): value is RssDisplayMode {
-  return value === "compact" || value === "standard" || value === "expanded";
-}
-
-function isDateTimeClockMode(value: unknown): value is DateTimeClockMode {
-  return value === "digital" || value === "percentageComplete" || value === "verticalClock";
-}
-
-function isDateTimeFormat(value: unknown): value is DateTimeFormat {
-  return value === "twentyFourHour" || value === "twelveHour";
-}
-
-function isDateTimeDateMode(value: unknown): value is DateTimeDateMode {
-  return value === "hidden" || value === "long" || value === "short";
-}
-
-function isDateTimeDateOrder(value: unknown): value is DateTimeDateOrder {
-  return value === "DMY" || value === "MDY" || value === "YMD";
-}
-
-function isDateTimeShortSeparator(value: unknown): value is DateTimeShortSeparator {
-  return value === "dash" || value === "dots" || value === "gaps" || value === "slashes";
-}
-
-function normalizeTimezone(value: unknown, fallback: string) {
-  if (typeof value !== "string") {
-    return fallback;
-  }
-
-  const trimmed = value.trim();
-  return trimmed === "auto" || (trimmed.length > 0 && trimmed.length <= 80) ? trimmed : fallback;
-}
-
-function normalizeColorString(value: unknown, fallback: string) {
-  return typeof value === "string" && value.trim().length > 0 && value.length <= 32 ? value : fallback;
-}
-
-function normalizeLocationName(value: unknown, fallback: string) {
-  if (typeof value !== "string") {
-    return fallback;
-  }
-
-  const trimmed = value.trim();
-  return trimmed.length > 0 && trimmed.length <= 80 ? trimmed : fallback;
-}
-
-function clampNumber(value: unknown, min: number, max: number, fallback: number) {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return fallback;
-  }
-
-  return Math.min(max, Math.max(min, value));
-}
-
-function clampInteger(value: unknown, min: number, max: number, fallback: number) {
+function clampInteger(value: unknown, min: number, max: number, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return fallback;
   }
 
   return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback;
+  }
+
+  return Math.min(max, Math.max(min, value));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

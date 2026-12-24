@@ -1,5 +1,5 @@
 import { CSSProperties, Suspense, lazy, useEffect, useRef, useState } from "react";
-import { Check, LayoutGrid, Settings, SlidersHorizontal } from "lucide-react";
+import { Check, LayoutGrid, Settings, SlidersHorizontal, Store } from "lucide-react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { getThemePreset } from "../../domain/themes";
 import { subscribeToExternalTabStateChanges, useTabStore } from "../../stores/useTabStore";
@@ -9,8 +9,11 @@ import { CanvasWidgetHost } from "../canvas";
 import { useNewTabController } from "./useNewTabController";
 import { useCanvasMetrics } from "../canvas";
 import { useWallpaperSource } from "../media";
+import { LiveWallpaper } from "../wallpaper/LiveWallpaper";
+import { isLiveBackgroundId } from "../wallpaper/liveBackgrounds";
 
 const SettingsDrawer = lazy(() => import("../settings/SettingsDrawer").then((module) => ({ default: module.SettingsDrawer })));
+const WidgetStoreDrawer = lazy(() => import("../store/WidgetStoreDrawer").then((module) => ({ default: module.WidgetStoreDrawer })));
 const FolderModal = lazy(() => import("../modals/FolderModal").then((module) => ({ default: module.FolderModal })));
 const ShortcutModal = lazy(() => import("../modals/ShortcutModal").then((module) => ({ default: module.ShortcutModal })));
 const FolderPanel = lazy(() => import("../widgets/shortcut-grid/FolderPanel").then((module) => ({ default: module.FolderPanel })));
@@ -108,7 +111,9 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <main className="new-tab" data-theme={theme.id} style={layoutStyle}>
         <div className="wallpaper" aria-hidden="true">
-          {wallpaperSource?.kind === "image" ? (
+          {tabState.wallpaper.type === "live" && isLiveBackgroundId(tabState.wallpaper.value) ? (
+            <LiveWallpaper config={tabState.wallpaper.liveConfig} id={tabState.wallpaper.value} />
+          ) : wallpaperSource?.kind === "image" ? (
             <img className="wallpaper-media" src={wallpaperSource.url} alt="" />
           ) : wallpaperSource?.kind === "video" ? (
             <video
@@ -158,10 +163,18 @@ export function App() {
               <span>{isCanvasEditMode ? "Done" : "Edit"}</span>
             </button>
             <button
+              className="store-button"
+              type="button"
+              aria-label="Open widget store"
+              onClick={() => controller.openWidgetStore()}
+            >
+              <Store size={19} strokeWidth={2.1} aria-hidden="true" />
+            </button>
+            <button
               className="settings-button"
               type="button"
               aria-label="Open settings menu"
-              onClick={() => controller.setIsSettingsDrawerOpen(true)}
+              onClick={() => controller.openSettingsDrawer()}
             >
               <span className="gear-icon" aria-hidden="true">
                 <Settings size={20} strokeWidth={2.1} />
@@ -184,6 +197,19 @@ export function App() {
 
         <Suspense fallback={null}>
           <AnimatePresence>
+            {controller.isWidgetStoreOpen ? (
+              <WidgetStoreDrawer
+                canvasMetrics={canvasMetrics}
+                close={() => controller.setIsWidgetStoreOpen(false)}
+                key="widget-store-drawer"
+                onInstallWidget={controller.installWidget}
+                onResetWidget={controller.resetWidget}
+                onSetWidgetEnabled={controller.setWidgetEnabled}
+                onUninstallWidget={controller.uninstallWidget}
+                tabState={tabState}
+              />
+            ) : null}
+
             {controller.isSettingsDrawerOpen ? (
               <SettingsDrawer
                 activeThemeId={tabState.themeId}
@@ -196,6 +222,9 @@ export function App() {
                 importBackup={controller.importBackup}
                 key="settings-drawer"
                 resetWallpaper={controller.resetWallpaper}
+                setLiveWallpaper={controller.setLiveWallpaper}
+                setWallpaperFromUrl={controller.setWallpaperFromUrl}
+                updateLiveWallpaperConfig={controller.updateLiveWallpaperConfig}
                 uploadWallpaper={controller.uploadWallpaper}
                 wallpaper={tabState.wallpaper}
                 wallpaperMessage={controller.wallpaperMessage}

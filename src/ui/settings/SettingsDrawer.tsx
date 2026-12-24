@@ -1,8 +1,9 @@
 import { useRef } from "react";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
-import { type TabState } from "../../domain/tabState";
+import { type LiveWallpaperConfig, type TabState } from "../../domain/tabState";
 import type { ThemeId } from "../../domain/themes";
+import type { LiveBackgroundId } from "../wallpaper/liveBackgrounds";
 import { useDialogFocus } from "../modals/useDialogFocus";
 import { BackupSettingsSection } from "./BackupSettingsSection";
 import { ThemeSettingsSection } from "./ThemeSettingsSection";
@@ -25,6 +26,9 @@ type SettingsDrawerProps = {
   exportBackup: () => void;
   importBackup: (file: File | null) => void;
   resetWallpaper: () => void;
+  setLiveWallpaper: (id: LiveBackgroundId) => void;
+  setWallpaperFromUrl: (url: string) => void;
+  updateLiveWallpaperConfig: (patch: Partial<LiveWallpaperConfig>) => void;
   activeThemeId: ThemeId;
   wallpaper: TabState["wallpaper"];
   uploadWallpaper: (file: File | null) => void;
@@ -41,6 +45,9 @@ export function SettingsDrawer({
   exportBackup,
   importBackup,
   resetWallpaper,
+  setLiveWallpaper,
+  setWallpaperFromUrl,
+  updateLiveWallpaperConfig,
   activeThemeId,
   wallpaper,
   uploadWallpaper,
@@ -108,6 +115,9 @@ export function SettingsDrawer({
             <WallpaperSettingsSection
               changeWallpaperSetting={changeWallpaperSetting}
               resetWallpaper={resetWallpaper}
+              setLiveWallpaper={setLiveWallpaper}
+              setWallpaperFromUrl={setWallpaperFromUrl}
+              updateLiveWallpaperConfig={updateLiveWallpaperConfig}
               wallpaper={wallpaper}
               uploadWallpaper={uploadWallpaper}
               wallpaperMessage={wallpaperMessage}

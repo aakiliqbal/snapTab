@@ -1,8 +1,8 @@
 # Privacy Policy for SnapTab
 
-**Last updated:** December 11, 2026
+**Last updated:** December 25, 2026
 
-SnapTab is a local-first Chrome extension that replaces the new tab page with a customizable workspace. This privacy policy explains how the extension handles data.
+SnapTab is a local-first Chrome and Firefox extension that replaces the new tab page with a customizable workspace. This privacy policy explains how the extension handles data.
 
 ## Data SnapTab Uses and Stores
 
@@ -13,7 +13,9 @@ When you open the SnapTab toolbar popup, Chrome gives it temporary access to the
 ## Network Requests
 
 - **Website icons.** Opening the toolbar popup can automatically send the active website's hostname to icon.horse to look up a higher-resolution icon before you save. Choosing **Use website icon** in the shortcut editor sends the entered website's hostname to icon.horse and may load a fallback from Google's favicon service. These lookups use the hostname alone. SnapTab may also display a favicon supplied by the active website or a search provider.
-- **Search.** When you submit a search, Chrome opens the selected search provider with your query.
+- **Search & AI agents.** When you submit a query, SnapTab navigates to the selected search engine or AI agent URL (with your query encoded). For agents where **Copy prompt to clipboard** is enabled (default for Gemini and Claude), SnapTab writes the prompt to your local clipboard before opening the page.
+- **Widget Store & external widgets.** SnapTab fetches catalog indexes (`index.json`) and widget manifests only from repository URLs you configure (default: `aakiliqbal/snapTab-widgets` on GitHub). Installed `iframe` widgets run inside sandboxed frames and can request only declared network origins through SnapTab's host proxy.
+- **Direct URL wallpapers.** If you paste an `http(s)` image or video wallpaper URL, your browser streams it directly from that host without copying it into extension storage.
 - **Weather.** SnapTab sends a place name you enter to Open-Meteo to look up its coordinates. Forecast requests use the coordinates of the configured location. [Open-Meteo](https://open-meteo.com/)
 - **RSS and Atom feeds.** Snap Feed requests the feed URLs you add when it checks or refreshes them. It may also load article thumbnails from servers referenced by the feed or send the feed hostname to Google's favicon service to display an icon.
 

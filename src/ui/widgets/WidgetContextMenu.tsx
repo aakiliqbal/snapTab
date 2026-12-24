@@ -1,9 +1,14 @@
 import type { CSSProperties } from "react";
-import { Move } from "lucide-react";
+import { Move, RotateCcw, Store, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import type { TabState } from "../../domain/tabState";
 import type { WidgetId } from "../../domain/canvas";
-import { renderWidgetContextMenu, type CanvasWidgetController, type RegisteredWidgetDefinition, type WidgetCanvasMetrics } from "./widgetRegistry";
+import {
+  renderWidgetContextMenu,
+  type CanvasWidgetController,
+  type RegisteredWidgetDefinition,
+  type WidgetCanvasMetrics
+} from "./widgetRegistry";
 
 type ContextMenuState =
   | { type: "canvas"; x: number; y: number }
@@ -17,7 +22,7 @@ type WidgetContextMenuProps = {
   onOpenFinePosition?: (widgetId: WidgetId) => void;
   setWidgetEnabled: (widgetId: WidgetId, enabled: boolean) => void;
   tabState: TabState;
-  widgetDefinitionByType: Record<WidgetId, RegisteredWidgetDefinition>;
+  widgetDefinitionByType: Record<string, RegisteredWidgetDefinition>;
 };
 
 export type { ContextMenuState };
@@ -32,11 +37,13 @@ export function WidgetContextMenu({
   tabState,
   widgetDefinitionByType
 }: WidgetContextMenuProps) {
-  // This shell owns menu positioning and Canvas-level toggles; each Widget owns its settings section.
   const style = {
     "--context-menu-x": `${menu.x}px`,
     "--context-menu-y": `${menu.y}px`
   } as CSSProperties;
+
+  const activeDefinition = menu.type === "widget" ? widgetDefinitionByType[menu.widgetId] : null;
+  const activeWidget = menu.type === "widget" ? tabState.canvas.widgets[menu.widgetId] : null;
 
   return (
     <div className="widget-context-backdrop" onMouseDown={close} role="presentation">
@@ -58,6 +65,9 @@ export function WidgetContextMenu({
             </header>
             {Object.values(widgetDefinitionByType).map((definition) => {
               const widget = tabState.canvas.widgets[definition.type];
+              if (!widget) {
+                return null;
+              }
               return (
                 <label className="context-toggle-row" key={definition.type}>
                   <span>{definition.label}</span>
@@ -69,17 +79,32 @@ export function WidgetContextMenu({
                 </label>
               );
             })}
+            {controller.openWidgetStore ? (
+              <div className="context-menu-footer">
+                <button
+                  className="context-action-button"
+                  onClick={() => {
+                    close();
+                    controller.openWidgetStore?.();
+                  }}
+                  type="button"
+                >
+                  <Store size={14} strokeWidth={2.2} aria-hidden="true" />
+                  <span>Open Widget Store</span>
+                </button>
+              </div>
+            ) : null}
           </>
-        ) : (
+        ) : activeDefinition && activeWidget ? (
           <>
-            {renderWidgetContextMenu(widgetDefinitionByType[menu.widgetId], tabState.canvas.widgets[menu.widgetId], {
+            {renderWidgetContextMenu(activeDefinition, activeWidget, {
               canvasMetrics,
               controller,
               setWidgetEnabled,
               tabState
             })}
-            {onOpenFinePosition ? (
-              <div className="context-menu-footer">
+            <div className="context-menu-footer">
+              {onOpenFinePosition ? (
                 <button
                   className="context-action-button"
                   onClick={() => onOpenFinePosition(menu.widgetId)}
@@ -88,10 +113,38 @@ export function WidgetContextMenu({
                   <Move size={14} strokeWidth={2.2} aria-hidden="true" />
                   <span>Fine positioning</span>
                 </button>
-              </div>
-            ) : null}
+              ) : null}
+              {!activeDefinition.isCore && controller.resetWidget ? (
+                <button
+                  className="context-action-button"
+                  onClick={() => {
+                    if (window.confirm(`Reset all settings and cached data for ${activeDefinition.label}?`)) {
+                      controller.resetWidget?.(menu.widgetId, canvasMetrics);
+                      close();
+                    }
+                  }}
+                  type="button"
+                >
+                  <RotateCcw size={14} strokeWidth={2.2} aria-hidden="true" />
+                  <span>Reset data</span>
+                </button>
+              ) : null}
+              {!activeDefinition.isCore && controller.uninstallWidget ? (
+                <button
+                  className="context-action-button"
+                  onClick={() => {
+                    controller.uninstallWidget?.(menu.widgetId);
+                    close();
+                  }}
+                  type="button"
+                >
+                  <Trash2 size={14} strokeWidth={2.2} aria-hidden="true" />
+                  <span>Uninstall</span>
+                </button>
+              ) : null}
+            </div>
           </>
-        )}
+        ) : null}
       </motion.section>
     </div>
   );

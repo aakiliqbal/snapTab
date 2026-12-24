@@ -1,6 +1,13 @@
-import { searchProviders, type SearchProviderId } from "../../../domain/tabState";
-import type { SearchWidgetSettings } from "../../../domain/canvas";
-import type { WidgetState } from "../../../domain/canvas";
+import { useState, type FormEvent } from "react";
+import { ClipboardCopy, Globe, Plus, Sparkles, Trash2 } from "lucide-react";
+import {
+  DEFAULT_AI_AGENTS,
+  createAiAgentId,
+  searchProviders,
+  type SearchProviderId
+} from "../../../domain/tabState";
+import { isSafeHttpUrl } from "../../../domain/widgetContract";
+import type { SearchWidgetSettings, WidgetState } from "../../../domain/canvas";
 import { RangeRow } from "../WidgetContextMenuControls";
 
 type SearchWidgetContextMenuProps = {
@@ -14,6 +21,60 @@ export function SearchWidgetContextMenu({
   searchWidget,
   setEnabled
 }: SearchWidgetContextMenuProps) {
+  const [agentName, setAgentName] = useState("");
+  const [agentUrl, setAgentUrl] = useState("");
+  const [copyPrompt, setCopyPrompt] = useState(false);
+  const [agentError, setAgentError] = useState<string | null>(null);
+
+  const searchMode = searchWidget.settings.searchMode === "ai" ? "ai" : "web";
+  const aiAgents = searchWidget.settings.aiAgents?.length ? searchWidget.settings.aiAgents : [...DEFAULT_AI_AGENTS];
+
+  function addAiAgent(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    const label = agentName.trim();
+    const urlTemplate = agentUrl.trim();
+    if (!label) {
+      setAgentError("Enter an AI agent name.");
+      return;
+    }
+    const testUrl = urlTemplate.includes("{q}") ? urlTemplate.replaceAll("{q}", "test") : urlTemplate;
+    if (!urlTemplate || !isSafeHttpUrl(testUrl)) {
+      setAgentError("Enter a valid http(s) URL (use {q} for the query).");
+      return;
+    }
+    const nextAgent = {
+      id: createAiAgentId(label, aiAgents.map((a) => a.id)),
+      label: label.slice(0, 40),
+      urlTemplate,
+      ...(copyPrompt ? { copyToClipboard: true } : {})
+    };
+    const nextAgents = [...aiAgents, nextAgent];
+    changeSearchWidgetSetting("aiAgents", nextAgents);
+    changeSearchWidgetSetting("activeAiAgentId", nextAgent.id);
+    setAgentName("");
+    setAgentUrl("");
+    setCopyPrompt(false);
+    setAgentError(null);
+  }
+
+  function toggleCopyPrompt(agentId: string) {
+    const nextAgents = aiAgents.map((agent) =>
+      agent.id === agentId ? { ...agent, copyToClipboard: !agent.copyToClipboard } : agent
+    );
+    changeSearchWidgetSetting("aiAgents", nextAgents);
+  }
+
+  function removeAiAgent(agentId: string) {
+    if (aiAgents.length <= 1) {
+      return;
+    }
+    const nextAgents = aiAgents.filter((agent) => agent.id !== agentId);
+    changeSearchWidgetSetting("aiAgents", nextAgents);
+    if (searchWidget.settings.activeAiAgentId === agentId) {
+      changeSearchWidgetSetting("activeAiAgentId", nextAgents[0].id);
+    }
+  }
+
   return (
     <>
       <header className="widget-context-header">
@@ -24,8 +85,33 @@ export function SearchWidgetContextMenu({
         <span>Enabled</span>
         <input checked={searchWidget.enabled} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />
       </label>
+
+      <div className="search-context-mode">
+        <span>Default mode</span>
+        <div className="search-mode-segmented" role="group" aria-label="Search mode">
+          <button
+            aria-pressed={searchMode === "web"}
+            className={searchMode === "web" ? "active" : ""}
+            onClick={() => changeSearchWidgetSetting("searchMode", "web")}
+            type="button"
+          >
+            <Globe size={13} aria-hidden="true" />
+            <span>Search</span>
+          </button>
+          <button
+            aria-pressed={searchMode === "ai"}
+            className={searchMode === "ai" ? "active" : ""}
+            onClick={() => changeSearchWidgetSetting("searchMode", "ai")}
+            type="button"
+          >
+            <Sparkles size={13} aria-hidden="true" />
+            <span>AI</span>
+          </button>
+        </div>
+      </div>
+
       <label>
-        <span>Provider</span>
+        <span>Search engine</span>
         <select
           value={searchWidget.settings.searchProvider}
           onChange={(event) => changeSearchWidgetSetting("searchProvider", event.target.value as SearchProviderId)}
@@ -37,6 +123,87 @@ export function SearchWidgetContextMenu({
           ))}
         </select>
       </label>
+
+      <label>
+        <span>Default AI agent</span>
+        <select
+          value={searchWidget.settings.activeAiAgentId}
+          onChange={(event) => changeSearchWidgetSetting("activeAiAgentId", event.target.value)}
+        >
+          {aiAgents.map((agent) => (
+            <option key={agent.id} value={agent.id}>
+              {agent.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div className="search-ai-manager">
+        <span className="search-ai-manager-title">AI agents</span>
+        <ul className="search-ai-agent-list">
+          {aiAgents.map((agent) => (
+            <li key={agent.id}>
+              <div className="search-ai-agent-meta">
+                <strong>{agent.label}</strong>
+                <small>{agent.urlTemplate}</small>
+              </div>
+              <button
+                aria-label={`${agent.copyToClipboard ? "Disable" : "Enable"} copy prompt for ${agent.label}`}
+                aria-pressed={Boolean(agent.copyToClipboard)}
+                className={`search-ai-copy-btn${agent.copyToClipboard ? " active" : ""}`}
+                onClick={() => toggleCopyPrompt(agent.id)}
+                title={
+                  agent.copyToClipboard
+                    ? "Copy prompt to clipboard is ON (useful when a site ignores ?q=)"
+                    : "Enable copy prompt to clipboard"
+                }
+                type="button"
+              >
+                <ClipboardCopy size={13} aria-hidden="true" />
+              </button>
+              <button
+                aria-label={`Remove ${agent.label}`}
+                className="search-ai-remove-btn"
+                disabled={aiAgents.length <= 1}
+                onClick={() => removeAiAgent(agent.id)}
+                title={aiAgents.length <= 1 ? "At least one AI agent is required" : `Remove ${agent.label}`}
+                type="button"
+              >
+                <Trash2 size={13} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <form className="search-ai-add-form" onSubmit={addAiAgent}>
+          <input
+            aria-label="AI agent name"
+            onChange={(event) => setAgentName(event.target.value)}
+            placeholder="Name (e.g. Copilot)"
+            value={agentName}
+          />
+          <input
+            aria-label="AI agent URL template"
+            onChange={(event) => setAgentUrl(event.target.value)}
+            placeholder="https://site.com/?q={q}"
+            value={agentUrl}
+          />
+          <label className="search-ai-copy-toggle">
+            <input
+              checked={copyPrompt}
+              onChange={(event) => setCopyPrompt(event.target.checked)}
+              type="checkbox"
+            />
+            <span>Copy prompt to clipboard</span>
+          </label>
+          {agentError ? <p className="search-ai-error">{agentError}</p> : null}
+          <button className="search-ai-add-btn" type="submit">
+            <Plus size={13} aria-hidden="true" />
+            <span>Add AI agent</span>
+          </button>
+        </form>
+      </div>
+
       <label className="context-toggle-row">
         <span>Search categories</span>
         <input

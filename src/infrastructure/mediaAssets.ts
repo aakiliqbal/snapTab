@@ -14,10 +14,9 @@ import {
 } from "./mediaStore";
 
 export const videoWallpaperConstraints = {
-  maxBytes: 100 * 1024 * 1024,
+  maxBytes: 300 * 1024 * 1024,
   maxWidth: 3840,
   maxHeight: 2160,
-  maxDurationMs: 60_000,
   mimeTypes: ["video/mp4", "video/webm", "video/ogg"]
 } as const;
 
@@ -62,10 +61,6 @@ export async function createVideoAssetFromFile(file: File): Promise<MediaAsset> 
     throw new Error(`Video is too tall. Use ${videoWallpaperConstraints.maxHeight}px or less.`);
   }
 
-  if (metadata.durationMs && metadata.durationMs > videoWallpaperConstraints.maxDurationMs) {
-    throw new Error(`Video is too long. Use a clip under ${Math.round(videoWallpaperConstraints.maxDurationMs / 1000)} seconds.`);
-  }
-
   const asset = createMediaAsset({
     blob: file,
     kind: "video",
@@ -74,7 +69,14 @@ export async function createVideoAssetFromFile(file: File): Promise<MediaAsset> 
     height: metadata.height,
     durationMs: metadata.durationMs
   });
-  await putMediaAsset(asset);
+  try {
+    await putMediaAsset(asset);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "QuotaExceededError") {
+      throw new Error("Not enough browser storage for this video. Try a smaller file or a direct URL.");
+    }
+    throw error;
+  }
   return asset;
 }
 
@@ -148,9 +150,9 @@ export async function materializeBackupState(state: TabState): Promise<BackupExp
   let missingAssets = 0;
   let changed = false;
 
-  if (wallpaper.type === "video") {
-    // JSON backups cannot carry video reasonably. Export the rest of the
-    // settings and let the caller warn that the video was left out.
+  if (wallpaper.type === "video" && wallpaper.mediaId) {
+    // JSON backups cannot carry local video blobs reasonably. Export the rest
+    // of the settings and let the caller warn that the local video was left out.
     skippedVideo = true;
     wallpaper = { ...wallpaper, type: "none", value: null, mediaId: null };
     changed = true;
