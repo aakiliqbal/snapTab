@@ -90,27 +90,40 @@ describe("UI consistency and navigation additions", () => {
     const close = vi.fn();
     const host = mount(
       <SettingsDrawer
+        activeCanvasPageId="canvas-page-1"
         activeThemeId="dark"
         backupMessage={null}
+        canvas={defaultTabState.canvas}
         changeTheme={vi.fn()}
         changeWallpaperSetting={vi.fn()}
+        changeWidgetColor={vi.fn()}
         changeWidgetOpacity={vi.fn()}
         close={close}
+        dynamicPalette={null}
+        dynamicWidgetColor={false}
         exportBackup={vi.fn()}
         importBackup={vi.fn()}
+        removeCanvasPage={vi.fn()}
         resetWallpaper={vi.fn()}
+        setActiveCanvasPageId={vi.fn()}
+        setCanvasHomePage={vi.fn()}
+        setCanvasPageAnimation={vi.fn()}
+        setCanvasShowPageDots={vi.fn()}
+        setShortcutShowPageDots={vi.fn()}
         setLiveWallpaper={vi.fn()}
         setWallpaperFromUrl={vi.fn()}
+        toggleDynamicWidgetColor={vi.fn()}
         updateLiveWallpaperConfig={vi.fn()}
         uploadWallpaper={vi.fn()}
         wallpaper={defaultTabState.wallpaper}
         wallpaperMessage={null}
+        widgetColor="#0f172a"
         widgetOpacity={100}
       />
     );
 
     const navButtons = Array.from(host.querySelectorAll<HTMLButtonElement>(".settings-drawer-nav button")).map((button) => button.textContent);
-    expect(navButtons).toEqual(["Wallpaper", "Theme", "Widgets", "Backup"]);
+    expect(navButtons).toEqual(["Wallpaper", "Pages", "Theme", "Widgets", "Backup"]);
     expect(host.querySelector("#settings-section-backup")).not.toBeNull();
 
     const closeButton = host.querySelector<HTMLButtonElement>('button[aria-label="Close settings"]');
@@ -186,11 +199,13 @@ describe("UI consistency and navigation additions", () => {
     expect(setActivePage).toHaveBeenCalledTimes(1);
   });
 
-  it("exposes Android launcher pageAnimation options and live preview in ShortcutGridWidgetContextMenu", () => {
+  it("exposes Android launcher pageAnimation options and triggers live preview on the real shortcut grid", () => {
     const changeSetting = vi.fn();
+    const previewAnimation = vi.fn();
     const host = mount(
       <ShortcutGridWidgetContextMenu
         changeShortcutGridWidgetSetting={changeSetting}
+        onPreviewPageAnimation={previewAnimation}
         setEnabled={vi.fn()}
         shortcutGridWidget={defaultTabState.canvas.widgets.shortcutGrid}
       />
@@ -199,7 +214,27 @@ describe("UI consistency and navigation additions", () => {
     const select = host.querySelector<HTMLSelectElement>("select");
     expect(select).not.toBeNull();
     const options = Array.from(select?.options ?? []).map((option) => option.value);
-    expect(options).toEqual(["slide", "cube", "cylinder", "stack", "wheel", "accordion", "fade", "none"]);
+    expect(options).toEqual([
+      "slide",
+      "cube",
+      "cylinder",
+      "revolvingDoor",
+      "flip",
+      "flipVertical",
+      "tablet",
+      "depth",
+      "stack",
+      "zoom",
+      "zoomFade",
+      "inAndOut",
+      "glass",
+      "wipe",
+      "throw",
+      "accordion",
+      "wheel",
+      "fade",
+      "none"
+    ]);
 
     act(() => {
       if (select) {
@@ -208,9 +243,18 @@ describe("UI consistency and navigation additions", () => {
       }
     });
     expect(changeSetting).toHaveBeenCalledWith("pageAnimation", "cube");
-    const previewCard = host.querySelector(".shortcut-anim-preview-card");
-    expect(previewCard).not.toBeNull();
-    expect(Boolean(previewCard && select && (previewCard.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    expect(previewAnimation).toHaveBeenCalledTimes(1);
+
+    // Mini colored-dots preview card should be removed in favor of previewing on the real shortcuts.
+    expect(host.querySelector(".shortcut-anim-preview-card")).toBeNull();
+    const previewButton = Array.from(host.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.trim() === "Preview"
+    );
+    expect(previewButton).not.toBeNull();
+    act(() => {
+      previewButton?.click();
+    });
+    expect(previewAnimation).toHaveBeenCalledTimes(2);
   });
 
   it("renders IconStudio with the active theme tokens and FolderPanel with Shortcut Grid translucency", () => {

@@ -8,12 +8,20 @@ export type WidgetInstanceId = string;
 export const MIN_WIDGET_SPAN = 0.25;
 export type GridSnapStep = 1 | 0.5 | 0.25;
 
+export const DEFAULT_CANVAS_PAGE_ID = "canvas-page-1";
+
+export type CanvasPage = {
+  id: string;
+  label?: string;
+};
+
 export type WidgetPlacement = {
   x: number;
   y: number;
   width: number;
   height: number;
   zIndex: number;
+  pageId?: string;
 };
 
 export type WidgetVisualSettings = {
@@ -58,7 +66,26 @@ export type SearchWidgetSettings = {
   visual: WidgetVisualSettings;
 };
 
-export type ShortcutPageAnimation = "slide" | "cube" | "cylinder" | "stack" | "wheel" | "accordion" | "fade" | "none";
+export type ShortcutPageAnimation =
+  | "slide"
+  | "zoom"
+  | "accordion"
+  | "flip"
+  | "flipVertical"
+  | "depth"
+  | "cube"
+  | "cylinder"
+  | "stack"
+  | "tablet"
+  | "revolvingDoor"
+  | "inAndOut"
+  | "glass"
+  | "wipe"
+  | "zoomFade"
+  | "throw"
+  | "wheel"
+  | "fade"
+  | "none";
 
 export type ShortcutGridWidgetSettings = {
   iconSize: number;
@@ -98,6 +125,10 @@ export type CanvasWidgets = {
 
 export type CanvasState = {
   targetCellSize: number;
+  pages: CanvasPage[];
+  homePageId: string;
+  pageAnimation: ShortcutPageAnimation;
+  showPageDots: boolean;
   widgets: CanvasWidgets;
 };
 
@@ -129,6 +160,10 @@ export const defaultWidgetVisualSettings: WidgetVisualSettings = {
 
 export const defaultCanvasState: CanvasState = {
   targetCellSize: 56,
+  pages: [{ id: DEFAULT_CANVAS_PAGE_ID }],
+  homePageId: DEFAULT_CANVAS_PAGE_ID,
+  pageAnimation: "slide",
+  showPageDots: true,
   widgets: {
     search: {
       type: "search",
@@ -307,6 +342,98 @@ export function doPlacementsOverlap(first: WidgetPlacement, second: WidgetPlacem
   );
 }
 
+export function createUniqueCanvasPageId(pages: readonly CanvasPage[]): string {
+  const taken = new Set(pages.map((page) => page.id));
+  let index = pages.length + 1;
+  while (taken.has(`canvas-page-${index}`)) {
+    index += 1;
+  }
+  return `canvas-page-${index}`;
+}
+
+export function resolveWidgetPageId(
+  placement: WidgetPlacement,
+  pages: readonly CanvasPage[],
+  fallbackPageId?: string
+): string {
+  const fallback =
+    fallbackPageId && pages.some((page) => page.id === fallbackPageId)
+      ? fallbackPageId
+      : (pages[0]?.id ?? DEFAULT_CANVAS_PAGE_ID);
+  if (placement.pageId && pages.some((page) => page.id === placement.pageId)) {
+    return placement.pageId;
+  }
+  return fallback;
+}
+
+export function filterWidgetsOnPage(
+  widgets: CanvasWidgets,
+  pageId: string,
+  pages: readonly CanvasPage[],
+  fallbackPageId?: string
+): CanvasWidgets {
+  const filtered: Record<string, WidgetInstance> = {};
+  for (const [id, widget] of Object.entries(widgets)) {
+    if (!widget) continue;
+    if (resolveWidgetPageId(widget.placement, pages, fallbackPageId) === pageId) {
+      filtered[id] = widget;
+    }
+  }
+  return filtered as CanvasWidgets;
+}
+
+export function countWidgetsOnCanvasPage(
+  widgets: CanvasWidgets,
+  pageId: string,
+  pages: readonly CanvasPage[],
+  fallbackPageId?: string
+): number {
+  let count = 0;
+  for (const widget of Object.values(widgets)) {
+    if (!widget || !widget.enabled) continue;
+    if (resolveWidgetPageId(widget.placement, pages, fallbackPageId) === pageId) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Automatically drops empty canvas pages (always keeping at least 1 page and
+ * any explicitly preserved page id such as an active drag target).
+ * Promotes the first remaining page to `homePageId` if the home page was removed.
+ */
+export function compactEmptyCanvasPages(
+  canvas: CanvasState,
+  preservePageId?: string
+): CanvasState {
+  if (canvas.pages.length <= 1) {
+    return canvas;
+  }
+
+  const kept = canvas.pages.filter((page) => {
+    if (preservePageId && page.id === preservePageId) {
+      return true;
+    }
+    return countWidgetsOnCanvasPage(canvas.widgets, page.id, canvas.pages, canvas.homePageId) > 0;
+  });
+
+  const nextPages = kept.length > 0 ? kept : [canvas.pages[0]];
+  if (nextPages.length === canvas.pages.length) {
+    return canvas;
+  }
+
+  const nextHomePageId = nextPages.some((page) => page.id === canvas.homePageId)
+    ? canvas.homePageId
+    : nextPages[0].id;
+
+  return {
+    ...canvas,
+    pages: nextPages,
+    homePageId: nextHomePageId
+  };
+}
+
 export function doesPlacementOverlap(
   placement: WidgetPlacement,
   widgets: CanvasWidgets,
@@ -314,6 +441,9 @@ export function doesPlacementOverlap(
 ): boolean {
   return Object.entries(widgets).some(([id, widget]) => {
     if (id === ignoreWidgetId || !widget || !widget.enabled) {
+      return false;
+    }
+    if (placement.pageId && widget.placement.pageId && placement.pageId !== widget.placement.pageId) {
       return false;
     }
 

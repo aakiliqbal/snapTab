@@ -2,26 +2,43 @@ import { useRef } from "react";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
 import { type LiveWallpaperConfig, type TabState } from "../../domain/tabState";
+import type { CanvasState, ShortcutPageAnimation } from "../../domain/canvas";
 import type { ThemeId } from "../../domain/themes";
 import type { LiveBackgroundId } from "../wallpaper/liveBackgrounds";
+import type { DynamicWallpaperPalette } from "../wallpaper/wallpaperPalette";
 import { useDialogFocus } from "../modals/useDialogFocus";
 import { BackupSettingsSection } from "./BackupSettingsSection";
+import { CanvasPagesSettingsSection } from "./CanvasPagesSettingsSection";
 import { ThemeSettingsSection } from "./ThemeSettingsSection";
 import { WallpaperSettingsSection } from "./WallpaperSettingsSection";
 import { WidgetSettingsSection } from "./WidgetSettingsSection";
 
 const settingsSections = [
   { id: "settings-section-wallpaper", label: "Wallpaper" },
+  { id: "settings-section-pages", label: "Pages" },
   { id: "settings-section-theme", label: "Theme" },
   { id: "settings-section-widgets", label: "Widgets" },
   { id: "settings-section-backup", label: "Backup" }
 ] as const;
 
 type SettingsDrawerProps = {
+  activeCanvasPageId: string;
   backupMessage: string | null;
+  canvas: CanvasState;
   changeTheme: (themeId: ThemeId) => void;
   changeWallpaperSetting: (key: "dim" | "blur", value: number) => void;
   changeWidgetOpacity: (value: number) => void;
+  changeWidgetColor: (color: string) => void;
+  dynamicPalette: DynamicWallpaperPalette | null;
+  dynamicWidgetColor: boolean;
+  previewCanvasPageAnimation?: () => void;
+  removeCanvasPage: (pageId: string) => void;
+  setActiveCanvasPageId: (pageId: string) => void;
+  setCanvasHomePage: (pageId: string) => void;
+  setCanvasPageAnimation: (animation: ShortcutPageAnimation) => void;
+  setCanvasShowPageDots: (show: boolean) => void;
+  setShortcutShowPageDots: (show: boolean) => void;
+  toggleDynamicWidgetColor: (enabled: boolean) => void;
   close: () => void;
   exportBackup: () => void;
   importBackup: (file: File | null) => void;
@@ -33,14 +50,28 @@ type SettingsDrawerProps = {
   wallpaper: TabState["wallpaper"];
   uploadWallpaper: (file: File | null) => void;
   wallpaperMessage: string | null;
+  widgetColor: string;
   widgetOpacity: number;
 };
 
 export function SettingsDrawer({
+  activeCanvasPageId,
   backupMessage,
+  canvas,
   changeTheme,
   changeWallpaperSetting,
   changeWidgetOpacity,
+  changeWidgetColor,
+  dynamicPalette,
+  dynamicWidgetColor,
+  previewCanvasPageAnimation,
+  removeCanvasPage,
+  setActiveCanvasPageId,
+  setCanvasHomePage,
+  setCanvasPageAnimation,
+  setCanvasShowPageDots,
+  setShortcutShowPageDots,
+  toggleDynamicWidgetColor,
   close,
   exportBackup,
   importBackup,
@@ -52,6 +83,7 @@ export function SettingsDrawer({
   wallpaper,
   uploadWallpaper,
   wallpaperMessage,
+  widgetColor,
   widgetOpacity
 }: SettingsDrawerProps) {
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -122,8 +154,27 @@ export function SettingsDrawer({
               uploadWallpaper={uploadWallpaper}
               wallpaperMessage={wallpaperMessage}
             />
+            <CanvasPagesSettingsSection
+              activeCanvasPageId={activeCanvasPageId}
+              canvas={canvas}
+              onPreviewPageAnimation={previewCanvasPageAnimation}
+              removeCanvasPage={removeCanvasPage}
+              setActiveCanvasPageId={setActiveCanvasPageId}
+              setCanvasHomePage={setCanvasHomePage}
+              setCanvasPageAnimation={setCanvasPageAnimation}
+              setCanvasShowPageDots={setCanvasShowPageDots}
+              setShortcutShowPageDots={setShortcutShowPageDots}
+            />
             <ThemeSettingsSection activeThemeId={activeThemeId} changeTheme={changeTheme} />
-            <WidgetSettingsSection changeWidgetOpacity={changeWidgetOpacity} widgetOpacity={widgetOpacity} />
+            <WidgetSettingsSection
+              changeWidgetColor={changeWidgetColor}
+              changeWidgetOpacity={changeWidgetOpacity}
+              dynamicPalette={dynamicPalette}
+              dynamicWidgetColor={dynamicWidgetColor}
+              toggleDynamicWidgetColor={toggleDynamicWidgetColor}
+              widgetColor={widgetColor}
+              widgetOpacity={widgetOpacity}
+            />
             <BackupSettingsSection backupMessage={backupMessage} exportBackup={exportBackup} importBackup={importBackup} />
           </section>
         </div>

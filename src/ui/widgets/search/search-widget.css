@@ -63,11 +63,12 @@
   align-items: center;
   gap: 14px;
   border-radius: var(--search-box-radius);
-  background: rgba(255, 255, 255, var(--search-box-opacity));
+  background: color-mix(in srgb, var(--search-box-bg-color, #ffffff) calc(var(--search-box-opacity) * 100%), transparent);
   box-shadow: none;
   padding: 0 max(16px, calc(var(--search-box-height) * 0.38)) 0 max(14px, calc(var(--search-box-height) * 0.29));
   transition:
     outline-color var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    background 180ms var(--ui-ease-out),
     box-shadow 220ms var(--ui-ease-out);
 }
 
@@ -196,7 +197,7 @@
 }
 
 .search-placeholder-text {
-  color: rgba(32, 33, 36, 0.56);
+  color: var(--search-box-placeholder-color, rgba(32, 33, 36, 0.56));
   font-size: var(--search-box-font-size);
   white-space: nowrap;
   overflow: hidden;
@@ -211,7 +212,7 @@
   border: 0;
   outline: none;
   background: transparent;
-  color: #202124;
+  color: var(--search-box-text-color, #202124);
   font-size: var(--search-box-font-size);
 }
 

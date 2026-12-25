@@ -49,7 +49,6 @@ export function SearchWidget({
   const formRef = useRef<HTMLFormElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const wheelCooldownRef = useRef(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const [flipDirection, setFlipDirection] = useState<1 | -1>(1);
@@ -129,20 +128,54 @@ export function SearchWidget({
     const form = formRef.current;
     if (!form) return;
 
+    let lastEventTime = 0;
+    let lastAbsDelta = 0;
+    let tailMinAbsDelta = 0;
+    let lastSign = 0;
+    let committed = false;
+
     function handleWheel(event: globalThis.WheelEvent) {
-      if (Math.abs(event.deltaY) < 16 || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
+      const absDelta = Math.abs(event.deltaY);
+      if (absDelta < 1 || absDelta <= Math.abs(event.deltaX)) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
 
       const now = performance.now();
-      if (now - wheelCooldownRef.current < 280) {
+      const gap = now - lastEventTime;
+      const sign = event.deltaY > 0 ? 1 : -1;
+
+      const isPause = lastEventTime === 0 || gap > 140;
+      const isStrongReversal = committed && sign !== lastSign && absDelta >= 10;
+      const isNewFlickSpike =
+        committed &&
+        sign === lastSign &&
+        absDelta >= 22 &&
+        absDelta > tailMinAbsDelta * 2.6 &&
+        absDelta > lastAbsDelta + 8;
+
+      const isNewGesture = isPause || isStrongReversal || isNewFlickSpike;
+
+      lastEventTime = now;
+      lastAbsDelta = absDelta;
+
+      if (!isNewGesture && committed) {
+        if (sign === lastSign && absDelta < tailMinAbsDelta) {
+          tailMinAbsDelta = absDelta;
+        }
         return;
       }
-      wheelCooldownRef.current = now;
 
-      const direction: 1 | -1 = event.deltaY > 0 ? 1 : -1;
+      lastSign = sign;
+
+      if (absDelta < 14) {
+        return;
+      }
+
+      committed = true;
+      tailMinAbsDelta = absDelta;
+      const direction: 1 | -1 = sign > 0 ? 1 : -1;
       setModeRef.current(searchModeRef.current === "web" ? "ai" : "web", direction);
     }
 

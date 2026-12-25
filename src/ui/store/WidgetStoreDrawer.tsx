@@ -145,10 +145,12 @@ export function WidgetStoreDrawer({
         return true;
       }
       return (
-        entry.name.toLowerCase().includes(q) ||
-        entry.description.toLowerCase().includes(q) ||
-        entry.author.toLowerCase().includes(q) ||
-        (entry.tags ?? []).some((tag) => tag.toLowerCase().includes(q))
+        (entry.name ?? "").toLowerCase().includes(q) ||
+        (entry.description ?? "").toLowerCase().includes(q) ||
+        (entry.author ?? "").toLowerCase().includes(q) ||
+        (Array.isArray(entry.tags) ? entry.tags : []).some(
+          (tag) => typeof tag === "string" && tag.toLowerCase().includes(q)
+        )
       );
     });
   }, [categoryFilter, mergedCatalog, searchQuery]);

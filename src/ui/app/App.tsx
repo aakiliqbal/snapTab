@@ -1,4 +1,4 @@
-import { CSSProperties, Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Component, CSSProperties, Suspense, lazy, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { Check, LayoutGrid, Settings, SlidersHorizontal, Store } from "lucide-react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { getThemePreset } from "../../domain/themes";
@@ -11,12 +11,85 @@ import { useCanvasMetrics } from "../canvas";
 import { useWallpaperSource } from "../media";
 import { LiveWallpaper } from "../wallpaper/LiveWallpaper";
 import { isLiveBackgroundId } from "../wallpaper/liveBackgrounds";
+import { extractWallpaperPalette, type DynamicWallpaperPalette } from "../wallpaper/wallpaperPalette";
+import { WidgetStoreDrawer } from "../store/WidgetStoreDrawer";
 
 const SettingsDrawer = lazy(() => import("../settings/SettingsDrawer").then((module) => ({ default: module.SettingsDrawer })));
-const WidgetStoreDrawer = lazy(() => import("../store/WidgetStoreDrawer").then((module) => ({ default: module.WidgetStoreDrawer })));
 const FolderModal = lazy(() => import("../modals/FolderModal").then((module) => ({ default: module.FolderModal })));
 const ShortcutModal = lazy(() => import("../modals/ShortcutModal").then((module) => ({ default: module.ShortcutModal })));
 const FolderPanel = lazy(() => import("../widgets/shortcut-grid/FolderPanel").then((module) => ({ default: module.FolderPanel })));
+
+type OverlayErrorBoundaryProps = {
+  children: ReactNode;
+  onDismiss: () => void;
+  resetKey: string;
+};
+
+type OverlayErrorBoundaryState = {
+  error: Error | null;
+};
+
+class OverlayErrorBoundary extends Component<OverlayErrorBoundaryProps, OverlayErrorBoundaryState> {
+  state: OverlayErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): OverlayErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("SnapTab overlay crashed:", error, info.componentStack);
+  }
+
+  componentDidUpdate(prevProps: OverlayErrorBoundaryProps) {
+    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ error: null });
+    }
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="settings-drawer-backdrop" role="alertdialog" aria-modal="true" aria-label="Overlay error">
+          <div className="loading-panel" style={{ margin: "auto", maxWidth: 420 }}>
+            <h1>Could not open panel</h1>
+            <p>{this.state.error.message || "Something went wrong while loading this view."}</p>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+              <button
+                className="primary-button"
+                onClick={() => window.location.reload()}
+                type="button"
+              >
+                Reload tab
+              </button>
+              <button
+                className="secondary-button"
+                onClick={() => {
+                  this.setState({ error: null });
+                  this.props.onDismiss();
+                }}
+                type="button"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
+function isDarkHexColor(hex: string): boolean {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+  if (!match) return false;
+  const r = parseInt(match[1], 16) / 255;
+  const g = parseInt(match[2], 16) / 255;
+  const b = parseInt(match[3], 16) / 255;
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance < 0.52;
+}
 
 export function App() {
   const controller = useNewTabController();
@@ -36,6 +109,35 @@ export function App() {
   const searchSettings = searchWidget.settings;
   const theme = getThemePreset(tabState.themeId);
   const wallpaperSource = useWallpaperSource(tabState.wallpaper);
+  const [dynamicPalette, setDynamicPalette] = useState<DynamicWallpaperPalette | null>(null);
+
+  useEffect(() => {
+    if (!tabState.dynamicWidgetColor) {
+      setDynamicPalette(null);
+      return;
+    }
+
+    let cancelled = false;
+    const fallbackAccent = String(theme.tokens["--theme-accent"] ?? "#7dd3fc");
+    void extractWallpaperPalette(tabState.wallpaper, wallpaperSource?.url ?? null, fallbackAccent).then((palette) => {
+      if (cancelled) return;
+      setDynamicPalette(palette);
+      if (palette.surface !== tabState.widgetColor) {
+        controller.applyDynamicWidgetColor(palette.surface);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    tabState.dynamicWidgetColor,
+    tabState.wallpaper.type,
+    tabState.wallpaper.value,
+    tabState.wallpaper.liveConfig?.preset,
+    wallpaperSource?.url,
+    theme.id
+  ]);
 
   useEffect(() => {
     if (wallpaperSource?.kind !== "video") {
@@ -66,6 +168,10 @@ export function App() {
   const searchBoxHeight = Math.max(44, searchWidget.placement.height * canvasMetrics.cellHeight);
   const searchBoxRoundness = Math.min(100, Math.max(0, searchSettings.radius));
   const searchBoxRadius = (searchBoxHeight / 2) * (searchBoxRoundness / 100);
+  const searchBgColor = searchSettings.visual?.showBackground
+    ? searchSettings.visual.backgroundColor
+    : "#ffffff";
+  const searchIsDark = isDarkHexColor(searchBgColor);
 
   const layoutStyle = {
     ...theme.tokens,
@@ -77,6 +183,12 @@ export function App() {
     "--search-category-gap": `${Math.max(14, (38 * tabState.layout.searchBoxSize) / 100)}px`,
     "--search-box-radius": `${searchBoxRadius}px`,
     "--search-box-opacity": `${searchSettings.opacity / 100}`,
+    "--search-box-bg-color": searchBgColor,
+    "--search-box-text-color": searchIsDark ? "#f8fafc" : "#202124",
+    "--search-box-placeholder-color": searchIsDark ? "rgba(248, 250, 252, 0.62)" : "rgba(32, 33, 36, 0.56)",
+    ...(tabState.dynamicWidgetColor && dynamicPalette
+      ? { "--widget-gradient-accent": dynamicPalette.accent }
+      : {}),
     "--wallpaper-dim": `${tabState.wallpaper.dim / 100}`,
     "--wallpaper-blur": `${tabState.wallpaper.blur}px`
   } as CSSProperties;
@@ -195,9 +307,19 @@ export function App() {
           />
         </section>
 
-        <Suspense fallback={null}>
-          <AnimatePresence>
-            {controller.isWidgetStoreOpen ? (
+        <OverlayErrorBoundary
+          onDismiss={() => {
+            controller.setIsWidgetStoreOpen(false);
+            controller.setIsSettingsDrawerOpen(false);
+            controller.setActiveFolderId(null);
+            controller.setShortcutDraft(null);
+            controller.setFolderDraft(null);
+          }}
+          resetKey={`${controller.isWidgetStoreOpen}-${controller.isSettingsDrawerOpen}-${controller.activeFolder?.id ?? ""}-${Boolean(controller.shortcutDraft)}-${Boolean(controller.folderDraft)}`}
+        >
+          <Suspense fallback={null}>
+            <AnimatePresence>
+              {controller.isWidgetStoreOpen ? (
               <WidgetStoreDrawer
                 canvasMetrics={canvasMetrics}
                 close={() => controller.setIsWidgetStoreOpen(false)}
@@ -212,11 +334,26 @@ export function App() {
 
             {controller.isSettingsDrawerOpen ? (
               <SettingsDrawer
+                activeCanvasPageId={controller.activeCanvasPageId}
                 activeThemeId={tabState.themeId}
                 backupMessage={controller.backupMessage}
+                canvas={tabState.canvas}
                 changeTheme={controller.changeTheme}
                 changeWallpaperSetting={controller.changeWallpaperSetting}
                 changeWidgetOpacity={controller.changeWidgetOpacity}
+                changeWidgetColor={controller.changeWidgetColor}
+                dynamicPalette={dynamicPalette}
+                dynamicWidgetColor={tabState.dynamicWidgetColor}
+                previewCanvasPageAnimation={controller.previewCanvasPageAnimation}
+                removeCanvasPage={controller.removeCanvasPage}
+                setActiveCanvasPageId={controller.setActiveCanvasPageId}
+                setCanvasHomePage={controller.setCanvasHomePage}
+                setCanvasPageAnimation={controller.setCanvasPageAnimation}
+                setCanvasShowPageDots={controller.setCanvasShowPageDots}
+                setShortcutShowPageDots={(show) =>
+                  controller.changeShortcutGridWidgetSetting("showPageDots", show, canvasMetrics)
+                }
+                toggleDynamicWidgetColor={controller.toggleDynamicWidgetColor}
                 close={() => controller.setIsSettingsDrawerOpen(false)}
                 exportBackup={controller.exportBackup}
                 importBackup={controller.importBackup}
@@ -228,6 +365,7 @@ export function App() {
                 uploadWallpaper={controller.uploadWallpaper}
                 wallpaper={tabState.wallpaper}
                 wallpaperMessage={controller.wallpaperMessage}
+                widgetColor={tabState.widgetColor}
                 widgetOpacity={tabState.widgetOpacity}
               />
             ) : null}
@@ -271,8 +409,9 @@ export function App() {
                 onSave={controller.saveFolder}
               />
             ) : null}
-          </AnimatePresence>
-        </Suspense>
+            </AnimatePresence>
+          </Suspense>
+        </OverlayErrorBoundary>
       </main>
     </MotionConfig>
   );

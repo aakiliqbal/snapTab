@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { produce } from "immer";
 import { useShallow } from "zustand/react/shallow";
 import { type FolderEditDraft, type ShortcutDraft } from "../../domain/drafts";
@@ -30,9 +30,14 @@ import {
 } from "../../domain/tabOperations";
 import { applyDropAction, type DropAction } from "../../domain/dropActions";
 import {
+  DEFAULT_CANVAS_PAGE_ID,
+  createUniqueCanvasPageId,
+  filterWidgetsOnPage,
+  resolveWidgetPageId,
   type CanvasGrid,
   type SearchWidgetSettings,
   type ShortcutGridWidgetSettings,
+  type ShortcutPageAnimation,
   type WidgetId,
   type WidgetPlacement,
   deriveDefaultWidgetPlacementForConstraints,
@@ -69,6 +74,8 @@ export function useNewTabController() {
         tiles: state.tiles,
         wallpaper: state.wallpaper,
         widgetOpacity: state.widgetOpacity,
+        widgetColor: state.widgetColor,
+        dynamicWidgetColor: state.dynamicWidgetColor,
         widgetRepos: state.widgetRepos
       })
     )
@@ -86,6 +93,13 @@ export function useNewTabController() {
   const updateWidgetSettingsInStore = useTabStore((state) => state.updateWidgetSettings);
   const setWidgetPlacementInStore = useTabStore((state) => state.setWidgetPlacement);
   const setWidgetEnabledInStore = useTabStore((state) => state.setWidgetEnabledState);
+  const setCanvasPageAnimationInStore = useTabStore((state) => state.setCanvasPageAnimation);
+  const setCanvasHomePageInStore = useTabStore((state) => state.setCanvasHomePage);
+  const setCanvasShowPageDotsInStore = useTabStore((state) => state.setCanvasShowPageDots);
+  const addCanvasPageInStore = useTabStore((state) => state.addCanvasPage);
+  const removeCanvasPageInStore = useTabStore((state) => state.removeCanvasPage);
+  const moveWidgetToCanvasPageInStore = useTabStore((state) => state.moveWidgetToCanvasPage);
+  const compactCanvasPagesInStore = useTabStore((state) => state.compactCanvasPages);
 
   const [shortcutDraft, setShortcutDraft] = useState<ShortcutDraft | null>(null);
   const [folderDraft, setFolderDraft] = useState<FolderEditDraft | null>(null);
@@ -111,6 +125,16 @@ export function useNewTabController() {
   const [shortcutIconMessage, setShortcutIconMessage] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [activeShortcutPage, setActiveShortcutPage] = useState(0);
+  const [activeCanvasPageId, setActiveCanvasPageId] = useState<string>(DEFAULT_CANVAS_PAGE_ID);
+  const [shortcutAnimPreviewNonce, setShortcutAnimPreviewNonce] = useState(0);
+  const [canvasAnimPreviewNonce, setCanvasAnimPreviewNonce] = useState(0);
+  const previewShortcutPageAnimation = useCallback(() => {
+    setShortcutAnimPreviewNonce((current) => current + 1);
+  }, []);
+  const previewCanvasPageAnimation = useCallback(() => {
+    setCanvasAnimPreviewNonce((current) => current + 1);
+  }, []);
+  const hasSyncedHomePageRef = useRef(false);
   const gridRef = useRef<HTMLElement | null>(null);
   const hasHydrated = useHydrationStore((state) => state.hasHydrated);
   const hasStartedMediaMigration = useRef(false);
@@ -121,6 +145,21 @@ export function useNewTabController() {
       setShortcutIconMessage(null);
     }
   }, [shortcutDraft]);
+
+  useEffect(() => {
+    if (!hasHydrated) {
+      return;
+    }
+    const pages = tabState.canvas.pages;
+    if (!hasSyncedHomePageRef.current) {
+      hasSyncedHomePageRef.current = true;
+      setActiveCanvasPageId(tabState.canvas.homePageId);
+      return;
+    }
+    if (!pages.some((page) => page.id === activeCanvasPageId)) {
+      setActiveCanvasPageId(tabState.canvas.homePageId);
+    }
+  }, [activeCanvasPageId, hasHydrated, tabState.canvas.homePageId, tabState.canvas.pages]);
 
   useEffect(() => {
     if (!hasHydrated || hasStartedMediaMigration.current) {
@@ -199,10 +238,27 @@ export function useNewTabController() {
     if (!widget) {
       return;
     }
+    const targetPageId = resolveWidgetPageId(
+      placement.pageId ? placement : widget.placement,
+      current.canvas.pages,
+      current.canvas.homePageId
+    );
+    const siblings = filterWidgetsOnPage(
+      current.canvas.widgets,
+      targetPageId,
+      current.canvas.pages,
+      current.canvas.homePageId
+    );
     const fixedHeight = current.installedWidgets[widgetId]?.manifest?.placement.fixedHeight;
-    const nextPlacement = fixedHeight !== undefined ? { ...placement, height: fixedHeight } : placement;
-    const resolved = resolveWidgetPlacement(nextPlacement, grid, current.canvas.widgets, widgetId, widget.placement);
-    setWidgetPlacementInStore(widgetId, resolved);
+    const nextPlacement = {
+      ...(fixedHeight !== undefined ? { ...placement, height: fixedHeight } : placement),
+      pageId: targetPageId
+    };
+    const resolved = resolveWidgetPlacement(nextPlacement, grid, siblings, widgetId, {
+      ...widget.placement,
+      pageId: targetPageId
+    });
+    setWidgetPlacementInStore(widgetId, { ...resolved, pageId: targetPageId });
   }
 
   function setWidgetEnabled(widgetId: WidgetId, enabled: boolean, grid?: CanvasGrid) {
@@ -211,11 +267,75 @@ export function useNewTabController() {
     if (!widget) {
       return;
     }
+    const targetPageId = resolveWidgetPageId(
+      widget.placement,
+      current.canvas.pages,
+      current.canvas.homePageId
+    );
+    const siblings = filterWidgetsOnPage(
+      current.canvas.widgets,
+      targetPageId,
+      current.canvas.pages,
+      current.canvas.homePageId
+    );
     const nextPlacement =
       enabled && grid
-        ? findNearestFreePlacement(widget.placement, grid, current.canvas.widgets, widgetId) ?? undefined
+        ? findNearestFreePlacement(
+            { ...widget.placement, pageId: targetPageId },
+            grid,
+            siblings,
+            widgetId
+          ) ?? undefined
         : undefined;
-    setWidgetEnabledInStore(widgetId, enabled, nextPlacement);
+    setWidgetEnabledInStore(
+      widgetId,
+      enabled,
+      nextPlacement ? { ...nextPlacement, pageId: targetPageId } : undefined
+    );
+  }
+
+  function moveWidgetToCanvasPage(widgetId: WidgetId, targetPageId: string, grid: CanvasGrid, compact = true) {
+    const current = useTabStore.getState();
+    const widget = current.canvas.widgets[widgetId];
+    if (!widget) {
+      return;
+    }
+    const pageExists = current.canvas.pages.some((page) => page.id === targetPageId);
+    const siblings = pageExists
+      ? filterWidgetsOnPage(current.canvas.widgets, targetPageId, current.canvas.pages, current.canvas.homePageId)
+      : ({} as typeof current.canvas.widgets);
+    const preferred = { ...widget.placement, pageId: targetPageId };
+    const resolved = findNearestFreePlacement(preferred, grid, siblings, widgetId) ?? preferred;
+    moveWidgetToCanvasPageInStore(widgetId, targetPageId, { ...resolved, pageId: targetPageId }, compact);
+    setActiveCanvasPageId(targetPageId);
+  }
+
+  function setCanvasPageAnimation(animation: ShortcutPageAnimation) {
+    setCanvasPageAnimationInStore(animation);
+  }
+
+  function setCanvasHomePage(pageId: string) {
+    setCanvasHomePageInStore(pageId);
+  }
+
+  function setCanvasShowPageDots(show: boolean) {
+    setCanvasShowPageDotsInStore(show);
+  }
+
+  function addCanvasPage(label?: string): string {
+    const createdId = addCanvasPageInStore(label);
+    if (createdId) {
+      setActiveCanvasPageId(createdId);
+    }
+    return createdId;
+  }
+
+  function removeCanvasPage(pageId: string) {
+    removeCanvasPageInStore(pageId);
+  }
+
+  function compactCanvasPages(preservePageId?: string) {
+    compactCanvasPagesInStore(preservePageId);
   }
 
   function changeWidgetSetting(widgetId: WidgetId, key: string, value: unknown) {
@@ -265,9 +385,37 @@ export function useNewTabController() {
   }
 
   function installWidget(manifest: WidgetManifest, repoId: string, grid: CanvasGrid) {
+    const current = useTabStore.getState();
     const preferred = deriveDefaultWidgetPlacementForConstraints(grid, manifest.placement);
-    const resolved =
-      findNearestFreePlacement(preferred, grid, tabState.canvas.widgets, manifest.id) ?? preferred;
+    const orderedPages = [
+      ...current.canvas.pages.filter((page) => page.id === activeCanvasPageId),
+      ...current.canvas.pages.filter((page) => page.id !== activeCanvasPageId)
+    ];
+
+    let targetPageId: string | null = null;
+    let resolved: WidgetPlacement | null = null;
+
+    for (const page of orderedPages) {
+      const siblings = filterWidgetsOnPage(
+        current.canvas.widgets,
+        page.id,
+        current.canvas.pages,
+        current.canvas.homePageId
+      );
+      const fit = findNearestFreePlacement({ ...preferred, pageId: page.id }, grid, siblings, manifest.id);
+      if (fit) {
+        targetPageId = page.id;
+        resolved = { ...fit, pageId: page.id };
+        break;
+      }
+    }
+
+    // No room on any existing page -> automatically create a new canvas page and switch to it.
+    if (!targetPageId || !resolved) {
+      targetPageId = createUniqueCanvasPageId(current.canvas.pages);
+      resolved = { ...preferred, pageId: targetPageId };
+    }
+
     const defaultSettings = buildDefaultWidgetSettings(manifest);
 
     installWidgetInStore(
@@ -281,6 +429,7 @@ export function useNewTabController() {
       resolved,
       defaultSettings
     );
+    setActiveCanvasPageId(targetPageId);
   }
 
   function uninstallWidget(widgetId: WidgetId) {
@@ -649,6 +798,45 @@ export function useNewTabController() {
     );
   }
 
+  function changeWidgetColor(value: string) {
+    const normalized = /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim().toLowerCase() : "#0f172a";
+    updateTabState((state) =>
+      produce(state, (draft) => {
+        draft.dynamicWidgetColor = false;
+        draft.widgetColor = normalized;
+        for (const widget of Object.values(draft.canvas.widgets)) {
+          if (widget?.settings?.visual) {
+            widget.settings.visual.backgroundColor = normalized;
+            widget.settings.visual.showBackground = true;
+          }
+        }
+      })
+    );
+  }
+
+  function applyDynamicWidgetColor(surfaceHex: string) {
+    const normalized = /^#[0-9a-f]{6}$/i.test(surfaceHex.trim()) ? surfaceHex.trim().toLowerCase() : "#0f172a";
+    updateTabState((state) =>
+      produce(state, (draft) => {
+        draft.widgetColor = normalized;
+        for (const widget of Object.values(draft.canvas.widgets)) {
+          if (widget?.settings?.visual) {
+            widget.settings.visual.backgroundColor = normalized;
+            widget.settings.visual.showBackground = true;
+          }
+        }
+      })
+    );
+  }
+
+  function toggleDynamicWidgetColor(enabled: boolean) {
+    updateTabState((state) =>
+      produce(state, (draft) => {
+        draft.dynamicWidgetColor = enabled;
+      })
+    );
+  }
+
   async function exportBackup() {
     try {
       setBackupMessage("Preparing backup...");
@@ -731,6 +919,19 @@ export function useNewTabController() {
     activeFolder,
     activeFolderId,
     activeFolderOriginRect,
+    activeCanvasPageId,
+    setActiveCanvasPageId,
+    canvasAnimPreviewNonce,
+    shortcutAnimPreviewNonce,
+    previewCanvasPageAnimation,
+    previewShortcutPageAnimation,
+    setCanvasPageAnimation,
+    setCanvasHomePage,
+    setCanvasShowPageDots,
+    addCanvasPage,
+    removeCanvasPage,
+    moveWidgetToCanvasPage,
+    compactCanvasPages,
     activeSearchProvider,
     activeShortcutPage,
     backupMessage,
@@ -741,6 +942,9 @@ export function useNewTabController() {
     changeTheme,
     changeWallpaperSetting,
     changeWidgetOpacity,
+    changeWidgetColor,
+    applyDynamicWidgetColor,
+    toggleDynamicWidgetColor,
     changeWidgetSetting,
     changeWidgetSettings,
     deleteFolder,

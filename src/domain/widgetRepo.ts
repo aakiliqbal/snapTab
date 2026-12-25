@@ -129,17 +129,21 @@ export function mergeRepoCatalogs(
     }
 
     const index = indexesByRepoId[repo.id];
-    if (!index) {
+    if (!index || !Array.isArray(index.widgets)) {
       continue;
     }
 
     for (const widget of index.widgets) {
-      if (merged.has(widget.id)) {
+      if (!widget || typeof widget.id !== "string" || merged.has(widget.id)) {
         continue;
       }
 
       merged.set(widget.id, {
         ...widget,
+        name: typeof widget.name === "string" && widget.name.trim() ? widget.name : widget.id,
+        description: typeof widget.description === "string" ? widget.description : "",
+        author: typeof widget.author === "string" && widget.author.trim() ? widget.author : "Unknown",
+        version: typeof widget.version === "string" && widget.version.trim() ? widget.version : "0.0.0",
         repoId: repo.id,
         repoName: index.name || repo.name,
         isOfficial: repo.isDefault

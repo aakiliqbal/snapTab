@@ -139,7 +139,9 @@ describe("Canvas grid overlay and Smart Launcher Fine Positioning", () => {
     expect(onInteractionChange).toHaveBeenCalledWith({
       widgetId: "weather",
       placement: { x: 2, y: 2, width: 1, height: 1, zIndex: 8 },
-      step: 0.25
+      step: 0.25,
+      kind: "move",
+      clientX: 120
     });
 
     act(() => {
@@ -148,7 +150,9 @@ describe("Canvas grid overlay and Smart Launcher Fine Positioning", () => {
     expect(onInteractionChange).toHaveBeenLastCalledWith({
       widgetId: "weather",
       placement: { x: 2.5, y: 2.25, width: 1, height: 1, zIndex: 8 },
-      step: 0.25
+      step: 0.25,
+      kind: "move",
+      clientX: 150
     });
 
     act(() => {

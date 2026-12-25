@@ -1,7 +1,12 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
-import type { WidgetPlacement } from "../domain/canvas";
+import {
+  compactEmptyCanvasPages,
+  createUniqueCanvasPageId,
+  type ShortcutPageAnimation,
+  type WidgetPlacement
+} from "../domain/canvas";
 import {
   compactShortcutPages,
   defaultTabState,
@@ -53,6 +58,13 @@ type TabStoreState = TabState & {
   updateWidgetSettings: (widgetId: string, patch: Record<string, unknown>) => void;
   setWidgetPlacement: (widgetId: string, placement: WidgetPlacement) => void;
   setWidgetEnabledState: (widgetId: string, enabled: boolean, placement?: WidgetPlacement) => void;
+  setCanvasPageAnimation: (animation: ShortcutPageAnimation) => void;
+  setCanvasHomePage: (pageId: string) => void;
+  setCanvasShowPageDots: (show: boolean) => void;
+  addCanvasPage: (label?: string) => string;
+  removeCanvasPage: (pageId: string) => void;
+  moveWidgetToCanvasPage: (widgetId: string, targetPageId: string, placement: WidgetPlacement, compact?: boolean) => void;
+  compactCanvasPages: (preservePageId?: string) => void;
 };
 
 export const useTabStore = create<TabStoreState>()(
@@ -136,11 +148,20 @@ export const useTabStore = create<TabStoreState>()(
               ...existing.settings,
               visual: existing.settings.visual ?? defaultSettings.visual
             };
+            const targetPageId = placement.pageId ?? existing.placement.pageId ?? draft.canvas.homePageId;
+            if (!draft.canvas.pages.some((page) => page.id === targetPageId)) {
+              draft.canvas.pages.push({ id: targetPageId });
+            }
+            existing.placement = { ...existing.placement, pageId: targetPageId };
           } else {
+            const targetPageId = placement.pageId ?? draft.canvas.homePageId;
+            if (!draft.canvas.pages.some((page) => page.id === targetPageId)) {
+              draft.canvas.pages.push({ id: targetPageId });
+            }
             draft.canvas.widgets[record.id] = {
               type: record.id,
               enabled: true,
-              placement,
+              placement: { ...placement, pageId: targetPageId },
               settings: defaultSettings
             };
           }
@@ -160,6 +181,9 @@ export const useTabStore = create<TabStoreState>()(
           if (widget) {
             widget.enabled = false;
           }
+          const compacted = compactEmptyCanvasPages(draft.canvas);
+          draft.canvas.pages = compacted.pages;
+          draft.canvas.homePageId = compacted.homePageId;
         }),
       resetWidgetDataInState: (widgetId, defaultSettings, placement) =>
         set((draft) => {
@@ -214,6 +238,75 @@ export const useTabStore = create<TabStoreState>()(
             widget.placement = placement;
           }
           widget.enabled = enabled;
+          if (!enabled) {
+            const compacted = compactEmptyCanvasPages(draft.canvas);
+            draft.canvas.pages = compacted.pages;
+            draft.canvas.homePageId = compacted.homePageId;
+          }
+        }),
+      setCanvasPageAnimation: (animation) =>
+        set((draft) => {
+          draft.canvas.pageAnimation = animation;
+        }),
+      setCanvasHomePage: (pageId) =>
+        set((draft) => {
+          if (draft.canvas.pages.some((page) => page.id === pageId)) {
+            draft.canvas.homePageId = pageId;
+          }
+        }),
+      setCanvasShowPageDots: (show) =>
+        set((draft) => {
+          draft.canvas.showPageDots = show;
+        }),
+      addCanvasPage: (label) => {
+        let createdId = "";
+        set((draft) => {
+          createdId = createUniqueCanvasPageId(draft.canvas.pages);
+          draft.canvas.pages.push(label ? { id: createdId, label } : { id: createdId });
+        });
+        return createdId;
+      },
+      removeCanvasPage: (pageId) =>
+        set((draft) => {
+          if (draft.canvas.pages.length <= 1) {
+            return;
+          }
+          const remaining = draft.canvas.pages.filter((page) => page.id !== pageId);
+          if (remaining.length === draft.canvas.pages.length) {
+            return;
+          }
+          const fallbackId = remaining.some((page) => page.id === draft.canvas.homePageId)
+            ? draft.canvas.homePageId
+            : remaining[0].id;
+          for (const widget of Object.values(draft.canvas.widgets)) {
+            if (widget?.placement.pageId === pageId) {
+              widget.placement.pageId = fallbackId;
+            }
+          }
+          draft.canvas.pages = remaining;
+          draft.canvas.homePageId = fallbackId;
+        }),
+      moveWidgetToCanvasPage: (widgetId, targetPageId, placement, compact = true) =>
+        set((draft) => {
+          const widget = draft.canvas.widgets[widgetId];
+          if (!widget) {
+            return;
+          }
+          if (!draft.canvas.pages.some((page) => page.id === targetPageId)) {
+            draft.canvas.pages.push({ id: targetPageId });
+          }
+          widget.placement = { ...placement, pageId: targetPageId };
+          if (compact) {
+            const compacted = compactEmptyCanvasPages(draft.canvas, targetPageId);
+            draft.canvas.pages = compacted.pages;
+            draft.canvas.homePageId = compacted.homePageId;
+          }
+        }),
+      compactCanvasPages: (preservePageId) =>
+        set((draft) => {
+          const compacted = compactEmptyCanvasPages(draft.canvas, preservePageId);
+          draft.canvas.pages = compacted.pages;
+          draft.canvas.homePageId = compacted.homePageId;
         })
     })),
     {
@@ -277,6 +370,8 @@ function stripActions(state: TabStoreState): TabState {
     canvas: state.canvas,
     wallpaper: state.wallpaper,
     widgetOpacity: state.widgetOpacity,
+    widgetColor: state.widgetColor,
+    dynamicWidgetColor: state.dynamicWidgetColor,
     tiles: state.tiles,
     pages: state.pages,
     widgetRepos: state.widgetRepos,

@@ -220,6 +220,26 @@ export function SearchWidgetContextMenu({
           type="checkbox"
         />
       </label>
+      <label className="context-color-row">
+        <span>Background colour</span>
+        <input
+          aria-label="Search background colour"
+          type="color"
+          value={
+            searchWidget.settings.visual.showBackground &&
+            /^#[0-9a-f]{6}$/i.test(searchWidget.settings.visual.backgroundColor)
+              ? searchWidget.settings.visual.backgroundColor
+              : "#ffffff"
+          }
+          onChange={(event) =>
+            changeSearchWidgetSetting("visual", {
+              ...searchWidget.settings.visual,
+              backgroundColor: event.target.value,
+              showBackground: true
+            })
+          }
+        />
+      </label>
       <RangeRow
         label="Translucence"
         max={100}

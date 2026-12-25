@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   centerWidgetPlacement,
   clampPlacementToCanvas,
+  compactEmptyCanvasPages,
+  createUniqueCanvasPageId,
   defaultCanvasState,
   defaultWidgetVisualSettings,
   deriveCanvasGrid,
@@ -9,6 +11,7 @@ import {
   deriveDefaultWidgetPlacements,
   doPlacementsOverlap,
   doesPlacementOverlap,
+  filterWidgetsOnPage,
   findNearestFreePlacement,
   getCanvasAlignmentGuides,
   isPlacementInsideCanvas,
@@ -226,5 +229,47 @@ describe("canvas placement", () => {
       "weather"
     );
     expect(guides.some((guide) => guide.axis === "x" && guide.cellPosition === 2)).toBe(true);
+  });
+
+  it("isolates collisions per page and auto-removes empty canvas pages", () => {
+    const pages = [{ id: "canvas-page-1" }, { id: "canvas-page-2" }, { id: "canvas-page-3" }];
+    expect(createUniqueCanvasPageId(pages)).toBe("canvas-page-4");
+
+    const widgets = {
+      ...defaultCanvasState.widgets,
+      search: { ...defaultCanvasState.widgets.search, placement: { ...defaultCanvasState.widgets.search.placement, pageId: "canvas-page-1" } },
+      shortcutGrid: { ...defaultCanvasState.widgets.shortcutGrid, placement: { ...defaultCanvasState.widgets.shortcutGrid.placement, pageId: "canvas-page-1" } },
+      weather: {
+        ...sampleWidget(2, 2, 6, 3, "weather"),
+        placement: { x: 2, y: 2, width: 6, height: 3, zIndex: 8, pageId: "canvas-page-2" }
+      }
+    };
+
+    // Same coordinates on a different page do not collide.
+    expect(
+      doesPlacementOverlap({ x: 2, y: 2, width: 6, height: 3, zIndex: 8, pageId: "canvas-page-1" }, widgets, "note")
+    ).toBe(false);
+    expect(
+      doesPlacementOverlap({ x: 2, y: 2, width: 6, height: 3, zIndex: 8, pageId: "canvas-page-2" }, widgets, "note")
+    ).toBe(true);
+
+    expect(Object.keys(filterWidgetsOnPage(widgets, "canvas-page-2", pages, "canvas-page-1"))).toEqual(["weather"]);
+
+    // Page 3 is empty -> removed; if homePageId pointed to empty page 3, promote first non-empty page.
+    const compacted = compactEmptyCanvasPages({
+      ...defaultCanvasState,
+      pages,
+      homePageId: "canvas-page-3",
+      widgets
+    });
+    expect(compacted.pages.map((p) => p.id)).toEqual(["canvas-page-1", "canvas-page-2"]);
+    expect(compacted.homePageId).toBe("canvas-page-1");
+
+    // preservePageId keeps an empty drag destination page alive mid-drag.
+    const preserved = compactEmptyCanvasPages(
+      { ...defaultCanvasState, pages, homePageId: "canvas-page-1", widgets },
+      "canvas-page-3"
+    );
+    expect(preserved.pages.map((p) => p.id)).toEqual(["canvas-page-1", "canvas-page-2", "canvas-page-3"]);
   });
 });

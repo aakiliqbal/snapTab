@@ -29,13 +29,25 @@ function isLoopbackAllowed(): boolean {
   return true;
 }
 
+function sanitizeCachedIndexes(raw: unknown): RepoCatalogCache {
+  if (!isRecord(raw)) {
+    return {};
+  }
+  const clean: RepoCatalogCache = {};
+  for (const [repoId, entry] of Object.entries(raw)) {
+    if (isRecord(entry) && Array.isArray(entry.widgets)) {
+      clean[repoId] = entry as WidgetRepoIndex;
+    }
+  }
+  return clean;
+}
+
 export async function readCachedRepoIndexes(): Promise<RepoCatalogCache> {
   const storage = getLocalStorageApi();
   if (storage) {
     try {
       const items = await storage.get([REPO_CACHE_KEY]);
-      const raw = items[REPO_CACHE_KEY];
-      return isRecord(raw) ? (raw as RepoCatalogCache) : {};
+      return sanitizeCachedIndexes(items[REPO_CACHE_KEY]);
     } catch {
       return {};
     }
@@ -44,7 +56,7 @@ export async function readCachedRepoIndexes(): Promise<RepoCatalogCache> {
   try {
     const raw = window.localStorage.getItem(REPO_CACHE_KEY);
     const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    return isRecord(parsed) ? (parsed as RepoCatalogCache) : {};
+    return sanitizeCachedIndexes(parsed);
   } catch {
     return {};
   }

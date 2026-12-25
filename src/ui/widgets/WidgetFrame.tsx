@@ -22,7 +22,16 @@ type WidgetFrameProps = {
   label: string;
   metrics: CanvasMetrics;
   onFinePosition?: (widgetId: WidgetId) => void;
-  onInteractionChange?: (interaction: { widgetId: WidgetId; placement: WidgetPlacement; step: GridSnapStep } | null) => void;
+  onInteractionChange?: (
+    interaction: {
+      widgetId: WidgetId;
+      placement: WidgetPlacement;
+      step: GridSnapStep;
+      kind?: "move" | "resize";
+      clientX?: number;
+    } | null
+  ) => void;
+  onInteractionEnd?: (widgetId: WidgetId) => void;
   onMove: (placement: WidgetPlacement) => void;
   onResize: (placement: WidgetPlacement) => void;
   onSelect?: (widgetId: WidgetId) => void;
@@ -46,6 +55,7 @@ export function WidgetFrame({
   onConfigureWidget,
   onFinePosition,
   onInteractionChange,
+  onInteractionEnd,
   onMove,
   onResize,
   onSelect,
@@ -60,6 +70,8 @@ export function WidgetFrame({
   const [isInteracting, setIsInteracting] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const activePointerCleanupRef = useRef<(() => void) | null>(null);
+  const placementRef = useRef(placement);
+  placementRef.current = placement;
   const contentHeight = useMeasuredContentHeight(contentRef, editMode, metrics.cellHeight, metrics.cellWidth);
   const { flushPersist, schedulePersist } = useDebouncedPlacementPersistence();
 
@@ -97,15 +109,23 @@ export function WidgetFrame({
     const startPlacement = placement;
     onSelect?.(widgetId);
     setIsInteracting(true);
-    onInteractionChange?.({ widgetId, placement: startPlacement, step: event.altKey ? 0.25 : snapStep });
+    onInteractionChange?.({
+      widgetId,
+      placement: startPlacement,
+      step: event.altKey ? 0.25 : snapStep,
+      kind: "move",
+      clientX: event.clientX
+    });
     event.currentTarget.setPointerCapture?.(event.pointerId);
     activePointerCleanupRef.current?.();
 
     function handlePointerMove(moveEvent: PointerEvent) {
       const effectiveStep: GridSnapStep = moveEvent.altKey ? 0.25 : snapStep;
+      const latestPageId = placementRef.current.pageId ?? startPlacement.pageId;
       const nextPlacement = clampDisplayPlacement(
         {
           ...startPlacement,
+          ...(latestPageId ? { pageId: latestPageId } : {}),
           x: snapValueToStep(startPlacement.x + (moveEvent.clientX - startX) / metrics.cellWidth, effectiveStep),
           y: snapValueToStep(startPlacement.y + (moveEvent.clientY - startY) / metrics.cellHeight, effectiveStep),
           height: fixedHeight ?? startPlacement.height
@@ -114,7 +134,13 @@ export function WidgetFrame({
         effectiveStep
       );
       setDisplayPlacement(nextPlacement);
-      onInteractionChange?.({ widgetId, placement: nextPlacement, step: effectiveStep });
+      onInteractionChange?.({
+        widgetId,
+        placement: nextPlacement,
+        step: effectiveStep,
+        kind: "move",
+        clientX: moveEvent.clientX
+      });
       schedulePersist(nextPlacement, onMove);
     }
 
@@ -129,6 +155,7 @@ export function WidgetFrame({
       setIsInteracting(false);
       onInteractionChange?.(null);
       flushPersist(onMove);
+      onInteractionEnd?.(widgetId);
     }
 
     activePointerCleanupRef.current = cleanupPointerListeners;

@@ -26,6 +26,7 @@ type ShortcutGridWidgetProps = {
     originRect?: { left: number; top: number; width: number; height: number } | null
   ) => void;
   outgoingDragSource: DragSource | null;
+  previewAnimationNonce?: number;
   setActiveShortcutPage: (pageIndex: number | ((current: number) => number)) => void;
   settings: TabState["canvas"]["widgets"]["shortcutGrid"]["settings"];
   tabState: TabState;
@@ -45,6 +46,7 @@ export function ShortcutGridWidget({
   onEditShortcut,
   onSetActiveFolderId,
   outgoingDragSource,
+  previewAnimationNonce,
   setActiveShortcutPage,
   settings,
   tabState,
@@ -102,16 +104,19 @@ export function ShortcutGridWidget({
     }
   }, [activeShortcutPage, pageCount, setActiveShortcutPage]);
 
+  const wheelHandlerRef = useRef<(event: WheelEvent) => void>(() => {});
+  wheelHandlerRef.current = handleShortcutWheel;
+
   useEffect(() => {
     const element = widgetElementRef.current;
     if (!element) {
       return;
     }
 
-    const onWheel = (event: WheelEvent) => handleShortcutWheel(event);
+    const onWheel = (event: WheelEvent) => wheelHandlerRef.current(event);
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  });
+  }, []);
 
   const handlePageSelect = useCallback(
     (updater: number | ((current: number) => number), explicitDirection?: 1 | -1) => {
@@ -204,6 +209,7 @@ export function ShortcutGridWidget({
         pageCapacity={pageCapacity}
         pageCount={pageCount}
         pageDirection={pageDirection}
+        previewAnimationNonce={previewAnimationNonce}
         showLabels={settings.showLabels}
         showPageDots={settings.showPageDots}
         tabState={tabState}

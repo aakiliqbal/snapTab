@@ -1,10 +1,12 @@
 import type { BrandIconId } from "./brandIcons";
 import {
   DEFAULT_AI_AGENTS,
+  DEFAULT_CANVAS_PAGE_ID,
   MIN_WIDGET_SPAN,
   defaultCanvasState,
   defaultWidgetVisualSettings,
   type AiAgentConfig,
+  type CanvasPage,
   type CanvasState,
   type CanvasWidgets,
   type SearchMode,
@@ -124,6 +126,10 @@ export type TabState = {
   };
   /** Global opacity multiplier (0-100) applied to every widget background. */
   widgetOpacity: number;
+  /** Global hex background color applied to every widget (individual widgets can override). */
+  widgetColor: string;
+  /** Automatically match global widget surface and gradient accent colors to the active wallpaper. */
+  dynamicWidgetColor: boolean;
   tiles: Record<TileId, Tile>;
   pages: ShortcutPage[];
   widgetRepos: WidgetRepoRecord[];
@@ -292,33 +298,204 @@ const defaultWallpaper: TabState["wallpaper"] = {
 };
 
 const defaultShortcutTiles = [
-  createShortcut("docs", "Docs", "https://docs.google.com", "#4285f4", "googleDocs"),
-  createShortcut("mail", "Gmail", "https://mail.google.com", "#ea4335", "gmail"),
+  // Top-level anchors
+  createImageShortcut("fmhy", "FMHY", "https://fmhy.net/", "#111827", "./icons/defaults/fmhy.png"),
   createShortcut("github", "GitHub", "https://github.com", "#181717", "github"),
+
+  // Google
+  createShortcut("docs", "Docs", "https://docs.google.com", "#4285f4", "googleDocs"),
   createShortcut("youtube", "YouTube", "https://youtube.com", "#ff0000", "youtube"),
-  createShortcut("calendar", "Calendar", "https://calendar.google.com", "#4285f4", "googleCalendar"),
+  createShortcut("mail", "Gmail", "https://mail.google.com", "#ea4335", "gmail"),
   createShortcut("drive", "Drive", "https://drive.google.com", "#4285f4", "googleDrive"),
-  createShortcut("x", "X", "https://x.com", "#000000", "x"),
-  createShortcut("spotify", "Spotify", "https://spotify.com", "#1db954", "spotify"),
-  createShortcut("netflix", "Netflix", "https://netflix.com", "#e50914", "netflix"),
+  createShortcut("calendar", "Calendar", "https://calendar.google.com", "#4285f4", "googleCalendar"),
+  createShortcut("google", "Google", "https://www.google.com", "#4285f4", "google"),
+
+  // Social
   createShortcut("instagram", "Instagram", "https://instagram.com", "#e4405f", "instagram"),
+  createShortcut("x", "X", "https://x.com", "#000000", "x"),
   createShortcut("facebook", "Facebook", "https://facebook.com", "#0866ff", "facebook"),
-  createShortcut("chrome", "Chrome", "https://chrome.google.com/webstore", "#4285f4", "googleChrome"),
-  createShortcut("work-notion", "Notion", "https://notion.so", "#111827", "notion"),
-  createShortcut("work-reddit", "Reddit", "https://reddit.com", "#ff4500", "reddit")
+  createShortcut("reddit", "Reddit", "https://reddit.com", "#ff4500", "reddit"),
+  createImageShortcut("social-linkedin", "LinkedIn", "https://www.linkedin.com/", "#0a66c2", "./icons/defaults/social-linkedin.png"),
+  createImageShortcut("social-discord", "Discord", "https://discord.com/app", "#5865f2", "./icons/defaults/social-discord.png"),
+  createImageShortcut("social-tiktok", "TikTok", "https://www.tiktok.com/", "#000000", "./icons/defaults/social-tiktok.png"),
+  createImageShortcut("social-whatsapp", "WhatsApp", "https://web.whatsapp.com/", "#25d366", "./icons/defaults/social-whatsapp.png"),
+
+  // AI (fmhy.net/ai)
+  createImageShortcut("ai-gemini", "Gemini", "https://gemini.google.com/", "#ffffff", "./icons/defaults/ai-gemini.png"),
+  createImageShortcut("ai-aistudio", "AI Studio", "https://aistudio.google.com/app/prompts/new_chat", "#ffffff", "./icons/defaults/ai-aistudio.png"),
+  createImageShortcut("ai-deepseek", "DeepSeek", "https://chat.deepseek.com/", "#ffffff", "./icons/defaults/ai-deepseek.png"),
+  createImageShortcut("ai-qwen", "Qwen", "https://chat.qwen.ai/", "#ffffff", "./icons/defaults/ai-qwen.png"),
+  createImageShortcut("ai-openwebui", "Open WebUI", "https://openwebui.com/", "#ffffff", "./icons/defaults/ai-openwebui.png"),
+  createImageShortcut("ai-lmstudio", "LM Studio", "https://lmstudio.ai/", "#18181b", "./icons/defaults/ai-lmstudio.png"),
+
+  // Privacy (fmhy.net/privacy)
+  createImageShortcut("priv-ublock", "uBlock Origin", "https://ublockorigin.com/", "#ffffff", "./icons/defaults/priv-ublock.png"),
+  createImageShortcut("priv-sponsorblock", "SponsorBlock", "https://sponsor.ajay.app/", "#ffffff", "./icons/defaults/priv-sponsorblock.png"),
+  createImageShortcut("priv-bitwarden", "Bitwarden", "https://bitwarden.com/", "#175ddc", "./icons/defaults/priv-bitwarden.png"),
+  createImageShortcut("priv-protonpass", "Proton Pass", "https://proton.me/pass", "#ffffff", "./icons/defaults/priv-protonpass.png"),
+  createImageShortcut("priv-virustotal", "VirusTotal", "https://www.virustotal.com/", "#ffffff", "./icons/defaults/priv-virustotal.png"),
+  createImageShortcut("priv-privacyguides", "Privacy Guides", "https://www.privacyguides.org/", "#111827", "./icons/defaults/priv-privacyguides.png"),
+
+  // Developer (fmhy.net/developer-tools)
+  createImageShortcut("dev-stackoverflow", "StackOverflow", "https://stackoverflow.com/", "#ffffff", "./icons/defaults/dev-stackoverflow.png"),
+  createImageShortcut("dev-devdocs", "DevDocs", "https://devdocs.io/", "#1f2937", "./icons/defaults/dev-devdocs.png"),
+  createImageShortcut("dev-devtoys", "DevToys", "https://devtoys.app/", "#0f172a", "./icons/defaults/dev-devtoys.png"),
+  createImageShortcut("dev-freefordev", "Free for Dev", "https://free-for.dev/", "#ffffff", "./icons/defaults/dev-freefordev.png"),
+  createImageShortcut("dev-docker", "Docker", "https://www.docker.com/", "#ffffff", "./icons/defaults/dev-docker.png"),
+  createImageShortcut("dev-lobsters", "Lobsters", "https://lobste.rs/", "#ac130d", "./icons/defaults/dev-lobsters.png"),
+
+  // Image Tools (fmhy.net/image-tools)
+  createImageShortcut("img-photopea", "Photopea", "https://www.photopea.com/", "#18a497", "./icons/defaults/img-photopea.png"),
+  createImageShortcut("img-pixlr", "Pixlr", "https://pixlr.com/", "#111827", "./icons/defaults/img-pixlr.png"),
+  createImageShortcut("img-krita", "Krita", "https://krita.org/en/", "#ffffff", "./icons/defaults/img-krita.png"),
+  createImageShortcut("img-inkscape", "Inkscape", "https://inkscape.org/", "#ffffff", "./icons/defaults/img-inkscape.png"),
+  createImageShortcut("img-upscayl", "Upscayl", "https://upscayl.org/", "#1e1b4b", "./icons/defaults/img-upscayl.png"),
+  createImageShortcut("img-ezgif", "EZGif", "https://ezgif.com/", "#ffffff", "./icons/defaults/img-ezgif.png"),
+
+  // Audio (fmhy.net/audio)
+  createImageShortcut("aud-ytmusic", "YT Music", "https://music.youtube.com/", "#ff0000", "./icons/defaults/aud-ytmusic.png"),
+  createImageShortcut("aud-soundcloud", "SoundCloud", "https://soundcloud.com/", "#ff5500", "./icons/defaults/aud-soundcloud.png"),
+  createImageShortcut("aud-pocketcasts", "Pocket Casts", "https://pocketcasts.com/", "#f43e37", "./icons/defaults/aud-pocketcasts.png"),
+  createImageShortcut("aud-nts", "NTS Radio", "https://www.nts.live/", "#000000", "./icons/defaults/aud-nts.png"),
+  createImageShortcut("aud-listennotes", "Listen Notes", "https://www.listennotes.com/", "#ffffff", "./icons/defaults/aud-listennotes.png"),
+  createImageShortcut("aud-setlist", "setlist.fm", "https://www.setlist.fm/", "#76a72a", "./icons/defaults/aud-setlist.png"),
+
+  // Reading (fmhy.net/reading)
+  createImageShortcut("read-gutenberg", "Gutenberg", "https://www.gutenberg.org/", "#ffffff", "./icons/defaults/read-gutenberg.png"),
+  createImageShortcut("read-readest", "Readest", "https://readest.com/", "#ffffff", "./icons/defaults/read-readest.png"),
+  createImageShortcut("read-calibre", "calibre", "https://calibre-ebook.com/", "#ffffff", "./icons/defaults/read-calibre.png"),
+  createImageShortcut("read-koreader", "KOReader", "https://koreader.rocks/", "#1f2937", "./icons/defaults/read-koreader.png"),
+  createImageShortcut("read-koodo", "Koodo", "https://www.koodoreader.com/", "#ffffff", "./icons/defaults/read-koodo.png"),
+  createImageShortcut("read-gbooks", "Google Books", "https://play.google.com/books", "#ffffff", "./icons/defaults/read-gbooks.ico"),
+
+  // Education (fmhy.net/educational)
+  createImageShortcut("edu-khan", "Khan Academy", "https://www.khanacademy.org/", "#14bf96", "./icons/defaults/edu-khan.png"),
+  createImageShortcut("edu-mitocw", "MIT OCW", "https://ocw.mit.edu/", "#ffffff", "./icons/defaults/edu-mitocw.png"),
+  createImageShortcut("edu-edx", "edX", "https://www.edx.org/", "#ffffff", "./icons/defaults/edu-edx.png"),
+  createImageShortcut("edu-classcentral", "Class Central", "https://www.classcentral.com/", "#1e293b", "./icons/defaults/edu-classcentral.png"),
+  createImageShortcut("edu-garts", "Google Arts", "https://artsandculture.google.com/", "#ffffff", "./icons/defaults/edu-garts.png"),
+  createImageShortcut("edu-met", "The Met", "https://www.metmuseum.org/art/collection", "#e4002b", "./icons/defaults/edu-met.png"),
+
+  // Gaming (fmhy.net/gaming & fmhy.net/gaming-tools)
+  createImageShortcut("game-itch", "itch.io", "https://itch.io/", "#fa5c5c", "./icons/defaults/game-itch.svg"),
+  createImageShortcut("game-playnite", "Playnite", "https://playnite.link/", "#1e1b4b", "./icons/defaults/game-playnite.png"),
+  createImageShortcut("game-heroic", "Heroic", "https://heroicgameslauncher.com/", "#0f172a", "./icons/defaults/game-heroic.png"),
+  createImageShortcut("game-pcgw", "PCGamingWiki", "https://www.pcgamingwiki.com/", "#1f3a60", "./icons/defaults/game-pcgw.png"),
+  createImageShortcut("game-hltb", "HowLongToBeat", "https://howlongtobeat.com/", "#1e293b", "./icons/defaults/game-hltb.png"),
+  createImageShortcut("game-itad", "IsThereAnyDeal", "https://isthereanydeal.com/", "#1f2937", "./icons/defaults/game-itad.png"),
+
+  // File & Text Tools (fmhy.net/file-tools & fmhy.net/text-tools)
+  createImageShortcut("tool-vert", "VERT", "https://vert.sh/", "#0f172a", "./icons/defaults/tool-vert.png"),
+  createImageShortcut("tool-deepl", "DeepL", "https://www.deepl.com/translator", "#0f2b46", "./icons/defaults/tool-deepl.png"),
+  createImageShortcut("tool-cyberchef", "CyberChef", "https://gchq.github.io/CyberChef/", "#1e293b", "./icons/defaults/tool-cyberchef.png"),
+  createImageShortcut("tool-syncthing", "Syncthing", "https://syncthing.net/", "#0891d1", "./icons/defaults/tool-syncthing.png"),
+  createImageShortcut("tool-privatebin", "PrivateBin", "https://privatebin.net/", "#111827", "./icons/defaults/tool-privatebin.png"),
+  createImageShortcut("tool-fast", "Fast.com", "https://fast.com/", "#ffffff", "./icons/defaults/tool-fast.png"),
+
+  // Design Assets (fmhy.net/storage)
+  createImageShortcut("des-iconify", "Iconify", "https://iconify.design/", "#ffffff", "./icons/defaults/des-iconify.png"),
+  createImageShortcut("des-svgrepo", "SVG Repo", "https://www.svgrepo.com/", "#ffffff", "./icons/defaults/des-svgrepo.png"),
+  createImageShortcut("des-svgl", "SVGL", "https://svgl.app/", "#18181b", "./icons/defaults/des-svgl.png"),
+  createImageShortcut("des-drawio", "draw.io", "https://www.drawio.com/", "#ffffff", "./icons/defaults/des-drawio.png"),
+  createImageShortcut("des-shots", "shots.so", "https://shots.so/", "#111827", "./icons/defaults/des-shots.png"),
+  createImageShortcut("des-rawgraphs", "RAWGraphs", "https://app.rawgraphs.io/", "#ffffff", "./icons/defaults/des-rawgraphs.png")
 ];
 
-const defaultFolder: Folder = {
-  kind: "folder",
-  id: "work-folder",
-  title: "Work",
-  icon: {
-    type: "fallback",
-    label: "W",
-    background: "#64748b"
+const defaultFolders: Folder[] = [
+  {
+    kind: "folder",
+    id: "google-folder",
+    title: "Google",
+    icon: { type: "fallback", label: "G", background: "#4285f4" },
+    childIds: ["docs", "youtube", "mail", "drive", "calendar", "google"]
   },
-  childIds: ["work-notion", "work-reddit"]
-};
+  {
+    kind: "folder",
+    id: "social-folder",
+    title: "Social",
+    icon: { type: "fallback", label: "S", background: "#e11d48" },
+    childIds: [
+      "instagram",
+      "x",
+      "facebook",
+      "reddit",
+      "social-linkedin",
+      "social-discord",
+      "social-tiktok",
+      "social-whatsapp"
+    ]
+  },
+  {
+    kind: "folder",
+    id: "ai-folder",
+    title: "AI",
+    icon: { type: "fallback", label: "A", background: "#6366f1" },
+    childIds: ["ai-gemini", "ai-aistudio", "ai-deepseek", "ai-qwen", "ai-openwebui", "ai-lmstudio"]
+  },
+  {
+    kind: "folder",
+    id: "privacy-folder",
+    title: "Privacy",
+    icon: { type: "fallback", label: "P", background: "#0ea5e9" },
+    childIds: ["priv-ublock", "priv-sponsorblock", "priv-bitwarden", "priv-protonpass", "priv-virustotal", "priv-privacyguides"]
+  },
+  {
+    kind: "folder",
+    id: "developer-folder",
+    title: "Developer",
+    icon: { type: "fallback", label: "D", background: "#334155" },
+    childIds: ["dev-stackoverflow", "dev-devdocs", "dev-devtoys", "dev-freefordev", "dev-docker", "dev-lobsters"]
+  },
+  {
+    kind: "folder",
+    id: "image-tools-folder",
+    title: "Image Tools",
+    icon: { type: "fallback", label: "I", background: "#ec4899" },
+    childIds: ["img-photopea", "img-pixlr", "img-krita", "img-inkscape", "img-upscayl", "img-ezgif"]
+  },
+  {
+    kind: "folder",
+    id: "audio-folder",
+    title: "Audio",
+    icon: { type: "fallback", label: "M", background: "#f97316" },
+    childIds: ["aud-ytmusic", "aud-soundcloud", "aud-pocketcasts", "aud-nts", "aud-listennotes", "aud-setlist"]
+  },
+  {
+    kind: "folder",
+    id: "reading-folder",
+    title: "Reading",
+    icon: { type: "fallback", label: "R", background: "#14b8a6" },
+    childIds: ["read-gutenberg", "read-readest", "read-calibre", "read-koreader", "read-koodo", "read-gbooks"]
+  },
+  {
+    kind: "folder",
+    id: "education-folder",
+    title: "Education",
+    icon: { type: "fallback", label: "E", background: "#10b981" },
+    childIds: ["edu-khan", "edu-mitocw", "edu-edx", "edu-classcentral", "edu-garts", "edu-met"]
+  },
+  {
+    kind: "folder",
+    id: "gaming-folder",
+    title: "Gaming",
+    icon: { type: "fallback", label: "G", background: "#8b5cf6" },
+    childIds: ["game-itch", "game-playnite", "game-heroic", "game-pcgw", "game-hltb", "game-itad"]
+  },
+  {
+    kind: "folder",
+    id: "web-tools-folder",
+    title: "File & Text",
+    icon: { type: "fallback", label: "T", background: "#06b6d4" },
+    childIds: ["tool-vert", "tool-deepl", "tool-cyberchef", "tool-syncthing", "tool-privatebin", "tool-fast"]
+  },
+  {
+    kind: "folder",
+    id: "design-folder",
+    title: "Design",
+    icon: { type: "fallback", label: "S", background: "#f43f5e" },
+    childIds: ["des-iconify", "des-svgrepo", "des-svgl", "des-drawio", "des-shots", "des-rawgraphs"]
+  }
+];
 
 export const defaultInstalledWidgets: Record<string, InstalledWidgetRecord> = {
   search: {
@@ -347,30 +524,61 @@ export const defaultTabState: TabState = {
   canvas: defaultCanvasState,
   wallpaper: defaultWallpaper,
   widgetOpacity: 100,
-  tiles: Object.fromEntries([...defaultShortcutTiles, defaultFolder].map((tile) => [tile.id, tile])),
+  widgetColor: "#0f172a",
+  dynamicWidgetColor: false,
+  tiles: Object.fromEntries([...defaultShortcutTiles, ...defaultFolders].map((tile) => [tile.id, tile])),
   pages: [
     {
       id: "page-1",
       tileIds: [
-        "docs",
-        "mail",
+        "fmhy",
         "github",
-        "youtube",
-        "calendar",
-        "drive",
-        "x",
-        "spotify",
-        "netflix",
-        "instagram",
-        "facebook",
-        "chrome",
-        "work-folder"
+        "google-folder",
+        "social-folder",
+        "ai-folder",
+        "privacy-folder",
+        "developer-folder",
+        "image-tools-folder",
+        "audio-folder",
+        "reading-folder",
+        "education-folder",
+        "gaming-folder"
+      ]
+    },
+    {
+      id: "page-2",
+      tileIds: [
+        "web-tools-folder",
+        "design-folder"
       ]
     }
   ],
   widgetRepos: defaultWidgetRepos,
   installedWidgets: defaultInstalledWidgets
 };
+
+export function createImageShortcut(
+  id: string,
+  title: string,
+  url: string,
+  background: string,
+  imageDataUrl: string
+): Shortcut {
+  return {
+    kind: "shortcut",
+    id,
+    title,
+    url,
+    icon: {
+      type: "image",
+      label: title.slice(0, 1).toUpperCase(),
+      background,
+      imageDataUrl,
+      imageMediaId: null,
+      brandIconId: null
+    }
+  };
+}
 
 export function createShortcut(
   id: string,
@@ -504,6 +712,8 @@ export function normalizeTabState(value: Partial<TabState> & { schemaVersion?: n
     canvas,
     wallpaper: normalizeWallpaper(value.wallpaper),
     widgetOpacity: clampInteger(value.widgetOpacity, 0, 100, defaultTabState.widgetOpacity),
+    widgetColor: isHexColor(value.widgetColor) ? value.widgetColor.toLowerCase() : defaultTabState.widgetColor,
+    dynamicWidgetColor: typeof value.dynamicWidgetColor === "boolean" ? value.dynamicWidgetColor : false,
     tiles,
     pages,
     widgetRepos,
@@ -728,10 +938,59 @@ export function normalizeCanvasState(
     }
   }
 
+  const pages = normalizeCanvasPages(value.pages);
+  const homePageId =
+    typeof value.homePageId === "string" && pages.some((page) => page.id === value.homePageId)
+      ? value.homePageId
+      : pages[0].id;
+  const pageAnimation = isShortcutPageAnimation(value.pageAnimation)
+    ? value.pageAnimation
+    : fallback.pageAnimation;
+
+  const ensureValidPageId = (widget: WidgetInstance) => {
+    if (widget.placement.pageId && !pages.some((page) => page.id === widget.placement.pageId)) {
+      widget.placement.pageId = homePageId;
+    }
+  };
+  ensureValidPageId(widgets.search);
+  ensureValidPageId(widgets.shortcutGrid);
+  for (const [id, widget] of Object.entries(widgets)) {
+    if (id !== "search" && id !== "shortcutGrid" && widget) {
+      ensureValidPageId(widget);
+    }
+  }
+
   return {
     targetCellSize: clampInteger(value.targetCellSize, 48, 72, fallback.targetCellSize),
+    pages,
+    homePageId,
+    pageAnimation,
+    showPageDots: typeof value.showPageDots === "boolean" ? value.showPageDots : fallback.showPageDots,
     widgets
   };
+}
+
+function normalizeCanvasPages(value: unknown): CanvasPage[] {
+  if (!Array.isArray(value)) {
+    return [{ id: DEFAULT_CANVAS_PAGE_ID }];
+  }
+
+  const seen = new Set<string>();
+  const pages: CanvasPage[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const id = typeof entry.id === "string" ? entry.id.trim().slice(0, 64) : "";
+    if (!id || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const label = typeof entry.label === "string" && entry.label.trim() ? entry.label.trim().slice(0, 32) : undefined;
+    pages.push(label ? { id, label } : { id });
+  }
+
+  return pages.length > 0 ? pages : [{ id: DEFAULT_CANVAS_PAGE_ID }];
 }
 
 function normalizeDynamicWidget(widgetId: string, value: unknown): WidgetInstance | null {
@@ -845,12 +1104,18 @@ function normalizeWidgetPlacement(value: unknown, fallback: WidgetPlacement): Wi
     return fallback;
   }
 
+  const pageId =
+    typeof value.pageId === "string" && value.pageId.trim()
+      ? value.pageId.trim().slice(0, 64)
+      : undefined;
+
   return {
     x: roundPlacementNumber(clampNumber(value.x, 0, 80, fallback.x)),
     y: roundPlacementNumber(clampNumber(value.y, 0, 80, fallback.y)),
     width: roundPlacementNumber(clampNumber(value.width, MIN_WIDGET_SPAN, 80, fallback.width)),
     height: roundPlacementNumber(clampNumber(value.height, MIN_WIDGET_SPAN, 80, fallback.height)),
-    zIndex: clampInteger(value.zIndex, 0, 100, fallback.zIndex)
+    zIndex: clampInteger(value.zIndex, 0, 100, fallback.zIndex),
+    ...(pageId ? { pageId } : {})
   };
 }
 
@@ -1180,17 +1445,30 @@ function isSearchVerticalId(value: unknown): value is SearchVerticalId {
   return typeof value === "string" && value in searchVerticals;
 }
 
+const SHORTCUT_PAGE_ANIMATIONS = new Set<ShortcutPageAnimation>([
+  "slide",
+  "zoom",
+  "accordion",
+  "flip",
+  "flipVertical",
+  "depth",
+  "cube",
+  "cylinder",
+  "stack",
+  "tablet",
+  "revolvingDoor",
+  "inAndOut",
+  "glass",
+  "wipe",
+  "zoomFade",
+  "throw",
+  "wheel",
+  "fade",
+  "none"
+]);
+
 function isShortcutPageAnimation(value: unknown): value is ShortcutPageAnimation {
-  return (
-    value === "slide" ||
-    value === "cube" ||
-    value === "cylinder" ||
-    value === "stack" ||
-    value === "wheel" ||
-    value === "accordion" ||
-    value === "fade" ||
-    value === "none"
-  );
+  return typeof value === "string" && SHORTCUT_PAGE_ANIMATIONS.has(value as ShortcutPageAnimation);
 }
 
 function isGridLayoutPresetId(value: unknown): value is GridLayoutPresetId {
@@ -1211,6 +1489,10 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   }
 
   return Math.min(max, Math.max(min, value));
+}
+
+function isHexColor(value: unknown): value is string {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value.trim());
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

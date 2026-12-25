@@ -37,6 +37,8 @@ export function PopupApp() {
         tiles: state.tiles,
         wallpaper: state.wallpaper,
         widgetOpacity: state.widgetOpacity,
+        widgetColor: state.widgetColor,
+        dynamicWidgetColor: state.dynamicWidgetColor,
         widgetRepos: state.widgetRepos,
         installedWidgets: state.installedWidgets
       })

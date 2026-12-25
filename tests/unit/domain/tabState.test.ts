@@ -27,6 +27,43 @@ describe("defaultTabState (v3 core-only fresh install)", () => {
     expect(defaultTabState.widgetRepos).toHaveLength(1);
     expect(defaultTabState.widgetRepos[0].url).toBe(OFFICIAL_WIDGET_REPO_URL);
   });
+
+  it("ships curated FMHY category folders with local favicon paths and valid references", () => {
+    const folders = Object.values(defaultTabState.tiles).filter((tile) => tile.kind === "folder");
+    expect(folders.length).toBeGreaterThanOrEqual(8);
+    for (const folder of folders) {
+      expect(folder.childIds.length).toBeGreaterThanOrEqual(2);
+      for (const childId of folder.childIds) {
+        expect(defaultTabState.tiles[childId]?.kind).toBe("shortcut");
+      }
+    }
+
+    const imageShortcuts = Object.values(defaultTabState.tiles).filter(
+      (tile) => tile.kind === "shortcut" && tile.icon.type === "image"
+    );
+    expect(imageShortcuts.length).toBeGreaterThanOrEqual(50);
+    for (const tile of imageShortcuts) {
+      if (tile.kind === "shortcut") {
+        expect(tile.icon.imageDataUrl).toMatch(/^\.\/icons\/defaults\/[a-z0-9-]+\.(png|ico|jpg|webp|svg)$/);
+      }
+    }
+
+    expect(defaultTabState.pages[0].tileIds).toHaveLength(12);
+    expect(defaultTabState.pages[0].tileIds).toContain("fmhy");
+    expect(defaultTabState.pages[0].tileIds).toContain("google-folder");
+    expect(defaultTabState.pages[0].tileIds).toContain("social-folder");
+    expect(defaultTabState.tiles["google-folder"].kind === "folder" ? defaultTabState.tiles["google-folder"].childIds : []).toEqual(
+      expect.arrayContaining(["docs", "youtube", "mail", "drive", "calendar"])
+    );
+    expect(defaultTabState.tiles["social-folder"].kind === "folder" ? defaultTabState.tiles["social-folder"].childIds : []).toEqual(
+      expect.arrayContaining(["instagram", "x", "facebook", "reddit", "social-linkedin", "social-discord", "social-tiktok", "social-whatsapp"])
+    );
+    for (const page of defaultTabState.pages) {
+      for (const tileId of page.tileIds) {
+        expect(defaultTabState.tiles[tileId]).toBeDefined();
+      }
+    }
+  });
 });
 
 describe("migrateLegacyTabState & migrateV2ToV3State", () => {
@@ -34,8 +71,11 @@ describe("migrateLegacyTabState & migrateV2ToV3State", () => {
     const migrated = migrateLegacyTabState(null);
 
     expect(migrated.schemaVersion).toBe(3);
-    expect(migrated.pages[0].tileIds).toContain("docs");
-    expect(migrated.tiles["work-folder"].kind).toBe("folder");
+    expect(migrated.pages[0].tileIds).toContain("fmhy");
+    expect(migrated.pages[0].tileIds).toContain("google-folder");
+    expect(migrated.pages[0].tileIds).toContain("social-folder");
+    expect(migrated.tiles["ai-folder"].kind).toBe("folder");
+    expect(migrated.tiles["privacy-folder"].kind).toBe("folder");
   });
 
   it("migrates shortcuts-only v1 state into tiles and page ids", () => {

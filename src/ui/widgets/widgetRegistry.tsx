@@ -3,6 +3,7 @@ import type {
   CanvasGrid,
   SearchWidgetSettings,
   ShortcutGridWidgetSettings,
+  ShortcutPageAnimation,
   WidgetId,
   WidgetInstance,
   WidgetPlacement
@@ -62,6 +63,19 @@ export type CanvasWidgetController = {
   topLevelTiles: ResolvedTopLevelTile[];
   uninstallWidget?: (widgetId: WidgetId) => void;
   updateWidgetPlacement: (widgetId: WidgetId, placement: WidgetPlacement, grid: CanvasGrid) => void;
+  activeCanvasPageId: string;
+  setActiveCanvasPageId: (pageId: string) => void;
+  canvasAnimPreviewNonce?: number;
+  shortcutAnimPreviewNonce?: number;
+  previewCanvasPageAnimation?: () => void;
+  previewShortcutPageAnimation?: () => void;
+  setCanvasPageAnimation: (animation: ShortcutPageAnimation) => void;
+  setCanvasHomePage: (pageId: string) => void;
+  setCanvasShowPageDots: (show: boolean) => void;
+  addCanvasPage: (label?: string) => string;
+  removeCanvasPage: (pageId: string) => void;
+  moveWidgetToCanvasPage: (widgetId: WidgetId, targetPageId: string, grid: CanvasGrid, compact?: boolean) => void;
+  compactCanvasPages: (preservePageId?: string) => void;
 };
 
 export type WidgetRenderContext = {
@@ -144,6 +158,7 @@ const builtinDefinitions: Record<string, RegisteredWidgetDefinition> = {
         onEditShortcut={controller.openEditShortcutDialog}
         onSetActiveFolderId={controller.setActiveFolderId}
         outgoingDragSource={outgoingDragSource}
+        previewAnimationNonce={controller.shortcutAnimPreviewNonce}
         setActiveShortcutPage={controller.setActiveShortcutPage}
         settings={widget.settings as ShortcutGridWidgetSettings}
         tabState={tabState}
@@ -156,6 +171,7 @@ const builtinDefinitions: Record<string, RegisteredWidgetDefinition> = {
         changeShortcutGridWidgetSetting={(key, value) =>
           controller.changeShortcutGridWidgetSetting(key, value, canvasMetrics)
         }
+        onPreviewPageAnimation={controller.previewShortcutPageAnimation}
         setEnabled={(enabled) => setWidgetEnabled("shortcutGrid", enabled)}
         shortcutGridWidget={widget}
       />

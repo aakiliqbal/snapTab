@@ -21,7 +21,18 @@ import type { DragSource } from "../../drag/dragModel";
 import { useMediaAssetUrl } from "../../media";
 import { ShortcutIcon } from "./shortcuts";
 import { type ShortcutPageItem } from "./shortcutPageModel";
-import { shortcutPageVariants, type PageTransitionCustom } from "./pageAnimations";
+import {
+  PAGE_TURN_SPRING,
+  computeScrubClipPath,
+  computeScrubOpacity,
+  computeScrubOrigin,
+  computeScrubTransform,
+  computeScrubZIndex,
+  createWheelPageSwipeController,
+  isPerspectiveAnimation,
+  shortcutPageVariants,
+  type PageTransitionCustom
+} from "./pageAnimations";
 import { useGridDragSession } from "./useGridDragSession";
 
 type ShortcutGridProps = {
@@ -43,6 +54,7 @@ type ShortcutGridProps = {
   pageCapacity: number;
   pageCount: number;
   pageDirection?: 1 | -1;
+  previewAnimationNonce?: number;
   showPageDots?: boolean;
   showLabels: boolean;
   openInNewTab: boolean;
@@ -51,7 +63,7 @@ type ShortcutGridProps = {
   visibleShortcutPageItems: ShortcutPageItem[];
 };
 
-const CAROUSEL_SPRING = { type: "spring" as const, stiffness: 200, damping: 28, mass: 0.9 };
+const CAROUSEL_SPRING = PAGE_TURN_SPRING;
 
 function wrapPageIndex(index: number, count: number): number {
   if (count <= 0) return 0;
@@ -64,10 +76,6 @@ function shortestPageDelta(from: number, to: number, count: number): number {
   if (delta > count / 2) delta -= count;
   if (delta < -count / 2) delta += count;
   return delta;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 export function ShortcutGrid({
@@ -86,6 +94,7 @@ export function ShortcutGrid({
   pageCapacity,
   pageCount,
   pageDirection = 1,
+  previewAnimationNonce = 0,
   showPageDots = true,
   showLabels,
   openInNewTab,
@@ -129,16 +138,20 @@ export function ShortcutGrid({
     onGridDrop
   } = dragSession;
 
+  const [isSinglePagePreview, setIsSinglePagePreview] = useState(false);
   const effectiveZone = confirmedZone ?? dropPosition;
   const hasDragSession = dragState !== null || outgoingDragSource !== null;
   const useContinuousCarousel =
-    pageCount > 1 && pageAnimation !== "none" && !reducedMotion && !hasDragSession && Array.isArray(topLevelTiles);
+    (pageCount > 1 || isSinglePagePreview) &&
+    pageAnimation !== "none" &&
+    !reducedMotion &&
+    !hasDragSession &&
+    Array.isArray(topLevelTiles);
   const useCylinder = useContinuousCarousel && pageAnimation === "cylinder";
-  const usePerspective = useContinuousCarousel && pageAnimation === "cube";
+  const usePerspective = useContinuousCarousel && isPerspectiveAnimation(pageAnimation);
 
   // Continuous scroll progress for ALL animations (trackpad/wheel + empty-space pointer drag).
   const scrollProgress = useMotionValue(activeShortcutPageIndex);
-  const wheelSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [stageWidth, setStageWidth] = useState(640);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const pointerScrubRef = useRef<{
@@ -157,7 +170,7 @@ export function ShortcutGrid({
     }
 
     const measure = () => {
-      const nextWidth = Math.round(el.getBoundingClientRect().width);
+      const nextWidth = el.clientWidth;
       if (nextWidth > 40) {
         setStageWidth(nextWidth);
       }
@@ -169,12 +182,51 @@ export function ShortcutGrid({
     return () => ro.disconnect();
   }, [gridRef, useContinuousCarousel]);
 
+  const activeAnimRef = useRef<ReturnType<typeof animate> | null>(null);
+  const gestureCommittedPageRef = useRef<number | null>(null);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previewEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPreviewNonceRef = useRef(previewAnimationNonce);
+  const stageWidthRef = useRef(stageWidth);
+  stageWidthRef.current = stageWidth;
+  const pageCountRef = useRef(pageCount);
+  pageCountRef.current = pageCount;
+  const onSetActivePageRef = useRef(onSetActiveShortcutPage);
+  onSetActivePageRef.current = onSetActiveShortcutPage;
+
+  const stopActiveAnim = () => {
+    if (previewTimerRef.current) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (previewEndTimerRef.current) {
+      clearTimeout(previewEndTimerRef.current);
+      previewEndTimerRef.current = null;
+    }
+    if (activeAnimRef.current) {
+      activeAnimRef.current.stop();
+      activeAnimRef.current = null;
+    }
+  };
+
   // Smoothly animate progress to activeShortcutPageIndex whenever updated via arrows, dots, or keyboard.
   useEffect(() => {
+    if (previewTimerRef.current || previewEndTimerRef.current) {
+      return;
+    }
+
     if (!useContinuousCarousel) {
+      stopActiveAnim();
+      gestureCommittedPageRef.current = null;
       scrollProgress.jump(activeShortcutPageIndex);
       return;
     }
+
+    if (gestureCommittedPageRef.current === activeShortcutPageIndex) {
+      gestureCommittedPageRef.current = null;
+      return;
+    }
+    gestureCommittedPageRef.current = null;
 
     const current = scrollProgress.get();
     const nearestCurrent = wrapPageIndex(Math.round(current), pageCount);
@@ -184,11 +236,64 @@ export function ShortcutGrid({
 
     const delta = shortestPageDelta(current, activeShortcutPageIndex, pageCount);
     const target = current + delta;
+    stopActiveAnim();
     const controls = animate(scrollProgress, target, CAROUSEL_SPRING);
-    return () => controls.stop();
+    activeAnimRef.current = controls;
+    return () => {
+      if (activeAnimRef.current === controls) {
+        activeAnimRef.current = null;
+      }
+      controls.stop();
+    };
   }, [activeShortcutPageIndex, pageCount, scrollProgress, useContinuousCarousel]);
 
-  // Continuous trackpad / mouse-wheel scrubbing across ALL animations.
+  // Play live transition preview directly on the real shortcuts when Preview is clicked or animation changes.
+  useEffect(() => {
+    if (!previewAnimationNonce || previewAnimationNonce === lastPreviewNonceRef.current) {
+      return;
+    }
+    lastPreviewNonceRef.current = previewAnimationNonce;
+
+    if (pageAnimation === "none" || reducedMotion || hasDragSession) {
+      return;
+    }
+
+    stopActiveAnim();
+    if (pageCount > 1) {
+      const base = Math.round(scrollProgress.get());
+      activeAnimRef.current = animate(scrollProgress, base + 1, CAROUSEL_SPRING);
+      previewTimerRef.current = setTimeout(() => {
+        previewTimerRef.current = null;
+        activeAnimRef.current = animate(scrollProgress, base, CAROUSEL_SPRING);
+      }, 480);
+    } else {
+      setIsSinglePagePreview(true);
+      scrollProgress.jump(0);
+      activeAnimRef.current = animate(scrollProgress, 0.58, CAROUSEL_SPRING);
+      previewTimerRef.current = setTimeout(() => {
+        previewTimerRef.current = null;
+        activeAnimRef.current = animate(scrollProgress, 0, CAROUSEL_SPRING);
+        previewEndTimerRef.current = setTimeout(() => {
+          previewEndTimerRef.current = null;
+          setIsSinglePagePreview(false);
+        }, 420);
+      }, 360);
+    }
+
+    return () => {
+      if (previewTimerRef.current) {
+        clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+      if (previewEndTimerRef.current) {
+        clearTimeout(previewEndTimerRef.current);
+        previewEndTimerRef.current = null;
+      }
+    };
+  }, [hasDragSession, pageAnimation, pageCount, previewAnimationNonce, reducedMotion, scrollProgress]);
+
+  // Continuous trackpad / mouse-wheel scrubbing across ALL animations (1 swipe = max 1 page).
+  // Use refs for dynamic values so swipeController is never destroyed mid-gesture on re-render.
   useEffect(() => {
     if (!cylinderWheelHandlerRef) {
       return;
@@ -199,31 +304,33 @@ export function ShortcutGrid({
       return;
     }
 
+    const swipeController = createWheelPageSwipeController();
     cylinderWheelHandlerRef.current = (deltaPx: number) => {
-      const sensitivity = Math.max(240, stageWidth * 0.6);
-      const next = scrollProgress.get() + deltaPx / sensitivity;
-      scrollProgress.set(next);
-
-      if (wheelSettleTimerRef.current) {
-        clearTimeout(wheelSettleTimerRef.current);
-      }
-
-      wheelSettleTimerRef.current = setTimeout(() => {
-        const current = scrollProgress.get();
-        const snapped = Math.round(current);
-        animate(scrollProgress, snapped, CAROUSEL_SPRING);
-        const wrapped = wrapPageIndex(snapped, pageCount);
-        onSetActiveShortcutPage(wrapped, snapped >= Math.round(activeShortcutPageIndex) ? 1 : -1);
-      }, 150);
+      const sensitivity = Math.min(460, Math.max(220, stageWidthRef.current * 0.4));
+      swipeController.handle(
+        deltaPx,
+        sensitivity,
+        () => scrollProgress.get(),
+        (val) => {
+          stopActiveAnim();
+          scrollProgress.set(val);
+        },
+        (target, direction) => {
+          stopActiveAnim();
+          const controls = animate(scrollProgress, target, CAROUSEL_SPRING);
+          activeAnimRef.current = controls;
+          const wrapped = wrapPageIndex(target, pageCountRef.current);
+          gestureCommittedPageRef.current = wrapped;
+          onSetActivePageRef.current(wrapped, direction);
+        }
+      );
     };
 
     return () => {
       cylinderWheelHandlerRef.current = null;
-      if (wheelSettleTimerRef.current) {
-        clearTimeout(wheelSettleTimerRef.current);
-      }
+      swipeController.dispose();
     };
-  }, [activeShortcutPageIndex, cylinderWheelHandlerRef, onSetActiveShortcutPage, pageCount, scrollProgress, stageWidth, useContinuousCarousel]);
+  }, [cylinderWheelHandlerRef, scrollProgress, useContinuousCarousel]);
 
   function handleStagePointerDown(event: React.PointerEvent<HTMLDivElement>) {
     if (!useContinuousCarousel || isCanvasEditMode || event.button !== 0) {
@@ -234,6 +341,7 @@ export function ShortcutGrid({
       return;
     }
 
+    stopActiveAnim();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setIsScrubbing(true);
     pointerScrubRef.current = {
@@ -260,6 +368,7 @@ export function ShortcutGrid({
 
     const dx = event.clientX - scrub.startX;
     const dragWidth = Math.max(200, stageWidth * 0.65);
+    stopActiveAnim();
     scrollProgress.set(scrub.startProgress - dx / dragWidth);
   }
 
@@ -275,8 +384,10 @@ export function ShortcutGrid({
     const current = scrollProgress.get();
     const velocityBoost = Math.max(-0.45, Math.min(0.45, -scrub.velocityX * 0.18));
     const snapped = Math.round(current + velocityBoost);
-    animate(scrollProgress, snapped, CAROUSEL_SPRING);
+    stopActiveAnim();
+    activeAnimRef.current = animate(scrollProgress, snapped, CAROUSEL_SPRING);
     const wrapped = wrapPageIndex(snapped, pageCount);
+    gestureCommittedPageRef.current = wrapped;
     onSetActiveShortcutPage(wrapped, velocityBoost >= 0 ? 1 : -1);
   }
 
@@ -591,6 +702,11 @@ export function ShortcutGrid({
  * keeps ONLY the active page visible & clickable when settled, and curves pages
  * smoothly around the seam during scrolling/dragging!
  */
+function pageFacePosition(progress: number, pageIndex: number, pageCount: number): number {
+  if (pageCount <= 1) return -progress;
+  return shortestPageDelta(progress, pageIndex, pageCount);
+}
+
 function ScrubPageFace({
   active,
   animation,
@@ -606,88 +722,33 @@ function ScrubPageFace({
   pageIndex: number;
   progress: MotionValue<number>;
 }) {
-  const transform = useTransform(progress, (p) => {
-    const pos = shortestPageDelta(p, pageIndex, pageCount);
-    const abs = Math.abs(pos);
-    switch (animation) {
-      case "cylinder": {
-        // Convex 3D cylinder (Android Launcher3 / Trebuchet / Nova math):
-        // In CSS 3D (+Y down, +Z toward viewer), positive rotateY moves +X into -Z (away).
-        // Left page (pos < 0, pivot right 100%) uses negative rotateY so its LEFT edge curves AWAY (-Z).
-        // Right page (pos > 0, pivot left 0%) uses positive rotateY so its RIGHT edge curves AWAY (-Z).
-        // Parent `.shortcut-grid-stage` supplies the single shared `perspective: 1200px`
-        // vanishing point at stage center so both pages meet seamlessly at x = 50%
-        // without double perspective or edge-skewed vanishing points.
-        const rotY = 58 * pos;
-        const depthZ = Math.round(Math.sin(abs * Math.PI * 0.5) * 90);
-        return `translateX(${pos * 100}%) translateZ(-${depthZ}px) rotateY(${rotY}deg)`;
-      }
-      case "cube":
-        return `translateX(${pos * 100}%) rotateY(${88 * pos}deg)`;
-      case "stack":
-        return pos >= 0
-          ? `translateX(${pos * 100}%) scale(1)`
-          : `translateX(${pos * 22}%) scale(${Math.max(0.84, 1 + pos * 0.14)})`;
-      case "wheel":
-        return `translateX(${pos * 88}%) translateY(${abs * 14}%) rotateZ(${pos * 14}deg)`;
-      case "accordion":
-        return `translateX(${pos * 42}%) scaleX(${Math.max(0.06, 1 - abs * 0.85)})`;
-      case "fade":
-        return "translateX(0%)";
-      case "slide":
-      default:
-        return `translateX(${pos * 100}%)`;
-    }
-  });
+  const transform = useTransform(progress, (p) =>
+    computeScrubTransform(animation, pageFacePosition(p, pageIndex, pageCount))
+  );
 
-  const transformOrigin = useTransform(progress, (p) => {
-    const pos = shortestPageDelta(p, pageIndex, pageCount);
-    if (animation === "wheel") return "50% 150%";
-    if (animation === "cylinder" || animation === "cube") {
-      return pos < 0 ? "100% 50%" : "0% 50%";
-    }
-    if (animation === "accordion") return pos >= 0 ? "100% 50%" : "0% 50%";
-    return "50% 50%";
-  });
+  const transformOrigin = useTransform(progress, (p) =>
+    computeScrubOrigin(animation, pageFacePosition(p, pageIndex, pageCount))
+  );
 
-  const opacity = useTransform(progress, (p) => {
-    const pos = shortestPageDelta(p, pageIndex, pageCount);
-    const abs = Math.abs(pos);
-    if (abs >= 0.995) return 0;
-    switch (animation) {
-      case "cylinder":
-        return clamp(1 - abs * 0.42, 0, 1);
-      case "fade":
-        return clamp(1 - abs, 0, 1);
-      case "wheel":
-        return clamp(1 - abs * 0.9, 0, 1);
-      case "cube":
-        return clamp(1 - abs * 0.45, 0, 1);
-      case "accordion":
-        return clamp(1 - abs * 0.72, 0, 1);
-      case "stack":
-        return pos >= 0 ? 1 : clamp(1 + pos * 0.95, 0, 1);
-      case "slide":
-      default:
-        return clamp(1 - abs * 0.3, 0, 1);
-    }
-  });
+  const opacity = useTransform(progress, (p) =>
+    computeScrubOpacity(animation, pageFacePosition(p, pageIndex, pageCount))
+  );
 
-  const visibility = useTransform(progress, (p) => {
-    return Math.abs(shortestPageDelta(p, pageIndex, pageCount)) >= 0.995 ? "hidden" : "visible";
-  });
+  const clipPath = useTransform(progress, (p) =>
+    computeScrubClipPath(animation, pageFacePosition(p, pageIndex, pageCount))
+  );
 
-  const pointerEvents = useTransform(progress, (p) => {
-    return Math.abs(shortestPageDelta(p, pageIndex, pageCount)) < 0.2 ? "auto" : "none";
-  });
+  const visibility = useTransform(progress, (p) =>
+    Math.abs(pageFacePosition(p, pageIndex, pageCount)) >= 0.995 ? "hidden" : "visible"
+  );
 
-  const zIndex = useTransform(progress, (p) => {
-    const pos = shortestPageDelta(p, pageIndex, pageCount);
-    if (animation === "stack") {
-      return pos >= 0 && pos < 1 ? 2 : 1;
-    }
-    return Math.round((1 - Math.min(1, Math.abs(pos))) * 10);
-  });
+  const pointerEvents = useTransform(progress, (p) =>
+    Math.abs(pageFacePosition(p, pageIndex, pageCount)) < 0.2 ? "auto" : "none"
+  );
+
+  const zIndex = useTransform(progress, (p) =>
+    computeScrubZIndex(animation, pageFacePosition(p, pageIndex, pageCount))
+  );
 
   return (
     <motion.section
@@ -700,10 +761,11 @@ function ScrubPageFace({
         transform,
         transformOrigin,
         opacity,
+        clipPath,
         visibility,
         pointerEvents,
         zIndex,
-        backfaceVisibility: animation === "cube" || animation === "cylinder" ? "hidden" : undefined
+        backfaceVisibility: isPerspectiveAnimation(animation) ? "hidden" : undefined
       }}
     >
       {children}
