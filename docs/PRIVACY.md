@@ -6,7 +6,7 @@ SnapTab is a local-first Chrome and Firefox extension that replaces the new tab 
 
 ## Data SnapTab Uses and Stores
 
-SnapTab stores your saved shortcut titles and URLs, folders, settings, weather locations, and feed subscriptions on your device in Chrome's local extension storage (`chrome.storage.local`). It also caches weather and feed results locally. Wallpaper images, videos, and custom shortcut images can be stored in IndexedDB on your device. Image editing takes place in your browser.
+SnapTab stores your saved shortcut titles and URLs, folders, multi-page canvas layouts, themes, global/dynamic widget color preferences, wallpaper settings, AI agents, widget repository URLs, installed widget manifests, and per-widget caches on your device in Chrome/Firefox local extension storage (`chrome.storage.local` / `browser.storage.local`). Default curated shortcuts use favicons bundled directly inside the extension (`public/icons/defaults/`), requiring zero network calls on fresh installs. Wallpaper images, videos, and custom shortcut images can be stored in IndexedDB on your device. Image editing takes place in your browser.
 
 When you open the SnapTab toolbar popup, Chrome gives it temporary access to the active tab's title, URL, and available favicon. SnapTab uses them to fill in the shortcut form and saves the shortcut when you choose **Add**.
 

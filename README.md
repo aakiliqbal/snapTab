@@ -40,14 +40,19 @@ The app is shaped by familiar new tab productivity patterns, but it is its own i
 
 - Chrome & Firefox Manifest V3 new tab override (`dist/` and `dist-firefox/`)
 - Full-viewport Canvas with movable, resizable, and snap-guided widgets
-- **Modular Widget Store** (Komikku-style repo URLs): browse, install, update, switch repository sources, soft-uninstall (preserves settings & cached data), or reset widgets
+- **Multi-page Canvas** (Android-launcher style): organize widgets across pages with infinite scrolling, smooth edge drag-and-drop across pages, automatic empty-page cleanup, a Home page selector, and a top page pill (hideable for both canvas and shortcut grid)
+- **Modular Widget Store** (Komikku-style repo URLs): browse, install, update, switch repository sources, soft-uninstall (preserves settings & cached data), or reset widgets — hardened with an `OverlayErrorBoundary` and cache sanitization so the store never blanks the page
+- **Global & Dynamic Widget Color**: set one color for all widgets (with individual widget overrides) or enable **Dynamic** mode to match widget surface and gradient colors automatically to your active wallpaper using a curated swatch + hex picker
 - **Search widget** with:
   - Clickable provider mark dropdown to switch engines (**Google, Bing, Yahoo, Yandex, DuckDuckGo**) or AI agents without opening settings
-  - Scroll up/down on the search bar to flip smoothly between **Web Search** and **AI** modes (**Gemini, ChatGPT, Claude, Perplexity**, plus custom agents)
+  - Inertia-proof scroll up/down gesture on the search bar to flip smoothly between **Web Search** and **AI** modes (**Gemini, ChatGPT, Claude, Perplexity**, plus custom agents)
   - Custom AI agent manager in settings with `{q}` URL templates and an awaited **copy prompt to clipboard** fallback (enabled by default for Gemini & Claude, with toast confirmation)
-- **Shortcut Grid widget** with:
+- **Curated Default Folders & Offline Favicons**: new users start with organized folders inspired by popular [fmhy.net](https://fmhy.net/) categories (**Google**, **Social**, **AI**, **Privacy**, **Developer**, **Image Tools**, **Audio**, **Reading**, **Education**, **Gaming**, **File & Text**, **Design**) and 65 bundled local favicons (`public/icons/defaults/`) — zero network calls required
+- **Shortcut Grid & Canvas Page Transitions**:
   - Paged top-level tiles, folders, cross-page drag, and Icon Studio (crop & background removal)
-  - Continuous trackpad/wheel and drag scrubbing across **Slide**, **Cube (3D)**, **Cylinder (3D)**, **Card Stack**, **Wheel**, **Accordion**, and **Fade** page transitions
+  - All **19 Supernova + SnapTab page transitions** (**Simple Parallax, Cube 3D, Cylinder 3D, Revolving Door, Flip, Flip Vertical, Tablet, Depth, Card Stack, Zoom, Zoom Fade, In and Out, Glass, Wipe, Throw, Accordion, Wheel, Fade, None**)
+  - Crisp, inertia-proof trackpad/wheel and drag scrubbing on both Shortcut Grid and Canvas pages
+  - Live **on-page preview** for both Shortcut Grid and Canvas page transitions (works on 1-page and multi-page layouts)
 - **External store widgets** ([snapTab-widgets](https://github.com/aakiliqbal/snapTab-widgets)): **Date & Time** (including Samsung One UI-style stacked vertical clock), **Weather**, and **Snap Feed (RSS/Atom)** — rendered in sandboxed iframes with full custom settings UIs and instant cached startup via `storageSnapshot`
 - **Live React Bits Backgrounds** (zero external dependencies, lazy-loaded WebGL2, mouse interactive, opening entrance animation, auto-paused when hidden):
   - **Topography** *(default — 7 presets)*, **Balatro** *(7 presets)*, **Gradient Waves** *(5 presets)*, and **Acid Squares** *(7 presets)*
@@ -148,6 +153,7 @@ When a feed needs access, Chrome/Firefox prompts for the specific HTTP or HTTPS 
 
 ## Project Docs
 
+- [Chrome Web Store Listing & Submission Guide](docs/CHROME_WEB_STORE.md)
 - [Widget SDK & Repository Authoring Guide](docs/widget-sdk.md)
 - [ADR 0007: Modular Widget Store](docs/adr/0007-modular-widget-store.md)
 - [Privacy policy](docs/PRIVACY.md)
@@ -164,4 +170,4 @@ Releases are manual. When you intentionally want a new version:
 1. Merge the release-ready changes to `main`.
 2. Run the `Release` workflow from GitHub Actions on `main`.
 
-The workflow checks out `main`, auto-advances the release version if the current tag already exists, syncs `package.json`, `package-lock.json`, and `public/manifest.json` for the build, generates release notes from commits since the previous tag, and attaches both zipped (`snaptab-vX.Y.Z.zip`) and CRX3 (`snaptab-vX.Y.Z.crx`) packages from `dist/` to the release.
+The workflow checks out `main`, auto-advances the release version if the current tag already exists, syncs `package.json`, `package-lock.json`, and `public/manifest.json` for the build, generates a grouped, beautified Markdown changelog from commits via `scripts/generate-changelog.mjs`, and attaches both zipped (`snaptab-vX.Y.Z.zip`) and CRX3 (`snaptab-vX.Y.Z.crx`) packages from `dist/` to the release.

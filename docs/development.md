@@ -8,27 +8,24 @@ SnapTab is a local-first Chrome new tab extension shaped by familiar new tab pro
 
 ## Current Feature Set
 
-- Chrome Manifest V3 new tab override.
+- Chrome & Firefox Manifest V3 new tab override (`dist/` and `dist-firefox/`).
 - React + Vite new tab UI plus toolbar action popup.
+- Multi-page Canvas (Android-launcher style) with infinite scrolling, edge drag-and-drop across pages, automatic empty-page cleanup, Home page selector, top page pill, and per-surface indicator visibility toggles.
+- Core built-in widgets (`search` and `shortcutGrid`) plus modular **Widget Store** (Komikku-style GitHub repo URLs) for installing external `iframe` and `declarative` widgets (default repo: `aakiliqbal/snapTab-widgets` with Date & Time, Weather, and Snap Feed RSS).
 - Quick-link grid with add, edit, delete, active-page drag reorder, drag-combine folder creation, drag-add-to-folder, and FolderPanel child drag-out promotion.
-- Canvas-based New Tab Surface with movable/resizable Search, Shortcut Grid, Weather, Date & Time, and Snap Feed Widgets.
-- Canvas edit toggle with Widget frames and alignment guides; tile drag is disabled while arranging Widgets.
+- Curated default folders inspired by popular `fmhy.net` categories (Google, Social, AI, Privacy, Developer, Image Tools, Audio, Reading, Education, Gaming, File & Text, Design) with 65 bundled offline favicons under `public/icons/defaults/`.
+- 19 Supernova + SnapTab page transition animations with inertia-proof trackpad/wheel scrubbing, critically damped springs, and live **on-page preview** for both Shortcut Grid and Canvas pages (1-page and multi-page layouts).
+- Canvas edit toggle with Widget frames, alignment guides, and explicit Fine Positioning panel; tile drag is disabled while arranging Widgets.
 - Toolbar popup for adding the active browser tab as a shortcut with the shared shortcut editor form.
 - Folder tiles that open as modal overlays.
 - Shortcut editing with title, URL, fallback label/color, website and uploaded icons, local image editing in Icon Studio, and Simple Icons recommendations.
-- Bundled default shortcuts with Simple Icons for common websites.
-- User-uploaded image, GIF, and video wallpapers stored in IndexedDB.
-- Wallpaper dim and blur controls.
-- Search provider presets: Google, Bing, Yahoo, Yandex, DuckDuckGo.
-- Search Widget customization: enabled state, provider tabs, search mark, rounded corners, opacity.
-- Shortcut Grid Widget customization: enabled state, icon size, grid spacing, labels, page dots.
-- Weather Widget customization: location, units, display mode, refresh interval, and visual surface settings.
-- Date & Time Widget customization: clock mode, time/date formatting, seconds, color controls, and visual surface settings.
-- Snap Feed Widget customization: RSS/Atom Feed Sources, all-feeds or selected-feed mode, OPML import/export, feed checks, refresh interval, item limits, thumbnails, snippets, and visual surface settings.
-- Right-side settings drawer opened by a gear button.
-- JSON backup with replace-only restore for settings, shortcuts, and available image media. Video wallpapers are excluded.
-- Automated build checks plus unit and browser smoke tests.
-- Manual release automation with GitHub Actions.
+- Live React Bits WebGL2 wallpapers (`Topography` default, `Balatro`, `Gradient Waves`, `Acid Squares`) with presets, speed multiplier, mouse reaction toggle, plus uploaded image/GIF/video wallpapers (up to 300 MB) and direct `http(s)` URL streaming.
+- Wallpaper dim and blur controls, plus global widget color & **Dynamic** wallpaper-matched gradient extraction (`src/ui/wallpaper/wallpaperPalette.ts`).
+- Search Widget with clickable engine dropdown (**Google, Bing, Yahoo, Yandex, DuckDuckGo**), inertia-proof scroll toggle into **AI** mode (**Gemini, ChatGPT, Claude, Perplexity**, custom `{q}` agents, clipboard copy toast), rounded corners, opacity, and background override.
+- Shortcut Grid Widget customization: enabled state, icon size, grid spacing, labels, page dots, and page scroll animation.
+- Right-side Settings Drawer (with unblurred dimmed backdrop) and statically-imported Widget Store Drawer wrapped in `OverlayErrorBoundary`.
+- JSON backup (schema v3, v2→v3 compatible) for settings, shortcuts, AI agents, live wallpaper configs, remote URL wallpapers, widget repos, installed manifests, and `snapTabWidgetData:*` caches.
+- Automated build checks, unit tests, browser smoke tests, and manual GitHub Actions release workflow with beautified Conventional-Commit changelog (`scripts/generate-changelog.mjs`).
 
 ## Tech Stack
 
@@ -97,7 +94,7 @@ The source of truth is `TabState` in `src/domain/tabState.ts`.
 
 Top-level fields:
 
-- `schemaVersion`: currently `2`.
+- `schemaVersion`: currently `3`.
 - `searchProvider`: legacy/global mirror of Search Widget provider for compatibility.
 - `layout`: legacy layout settings kept for migration and compatibility.
 - `canvas`: fixed-viewport Canvas settings, Widget enabled state, Widget placement, and Widget settings.
