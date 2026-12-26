@@ -53,6 +53,7 @@ export function createSnapTabWidgetClient() {
   const pending = new Map<string, PendingRequest>();
   const settingsListeners = new Set<(settings: Record<string, unknown>, enabled?: boolean) => void>();
   const themeListeners = new Set<(theme: SnapTabTheme) => void>();
+  const audioPauseListeners = new Set<() => void>();
   let initResolver: ((context: SnapTabInitContext) => void) | null = null;
   let counter = 0;
 
@@ -69,6 +70,10 @@ export function createSnapTabWidgetClient() {
   }
 
   window.addEventListener("message", (event: MessageEvent) => {
+    if (event.source !== window.parent) {
+      return;
+    }
+
     const data = event.data;
     if (!data || typeof data !== "object" || data.protocol !== WIDGET_SDK_PROTOCOL) {
       return;
@@ -89,6 +94,11 @@ export function createSnapTabWidgetClient() {
     if (data.type === "THEME_CHANGED") {
       applyThemeTokens(data.theme);
       themeListeners.forEach((listener) => listener(data.theme));
+      return;
+    }
+
+    if (data.type === "AUDIO_PAUSE") {
+      audioPauseListeners.forEach((listener) => listener());
       return;
     }
 
@@ -134,7 +144,7 @@ export function createSnapTabWidgetClient() {
         options: { maxItems: number; maxItemsPerFeed: number; refreshMinutes: number; forceRefresh?: boolean }
       ) => rpc<SnapTabFeedResult>({ type: "FEED_FETCH", feeds, options }),
       check: (feed: SnapTabFeedConfig) =>
-        rpc<{ ok: true } | { ok: false; message: string }>({ type: "CHECK_FEED", feed })
+        rpc<{ ok: true; title?: string } | { ok: false; message: string }>({ type: "CHECK_FEED", feed })
     },
     permissions: {
       request: (urls: string[]) => rpc<{ granted: number; denied: number }>({ type: "REQUEST_PERMISSIONS", urls }),
@@ -149,6 +159,9 @@ export function createSnapTabWidgetClient() {
     openUrl: (url: string) => {
       window.parent.postMessage({ protocol: WIDGET_SDK_PROTOCOL, type: "OPEN_URL", url }, "*");
     },
+    claimAudio: () => {
+      window.parent.postMessage({ protocol: WIDGET_SDK_PROTOCOL, type: "AUDIO_CLAIM" }, "*");
+    },
     notifyHeight: (height: number) => {
       window.parent.postMessage({ protocol: WIDGET_SDK_PROTOCOL, type: "NOTIFY_HEIGHT", height }, "*");
     },
@@ -159,6 +172,10 @@ export function createSnapTabWidgetClient() {
     onThemeChange: (listener: (theme: SnapTabTheme) => void) => {
       themeListeners.add(listener);
       return () => themeListeners.delete(listener);
+    },
+    onAudioPause: (listener: () => void) => {
+      audioPauseListeners.add(listener);
+      return () => audioPauseListeners.delete(listener);
     }
   };
 }

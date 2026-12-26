@@ -38,7 +38,7 @@ export type WidgetHostBridge = {
     feeds: WidgetFeedConfig[],
     options: { maxItems: number; maxItemsPerFeed: number; refreshMinutes: number; forceRefresh?: boolean; signal?: AbortSignal }
   ) => Promise<WidgetFeedResult>;
-  checkFeed: (feed: WidgetFeedConfig, signal?: AbortSignal) => Promise<{ ok: true } | { ok: false; message: string }>;
+  checkFeed: (feed: WidgetFeedConfig, signal?: AbortSignal) => Promise<{ ok: true; title?: string } | { ok: false; message: string }>;
   requestHostPermissions: (urls: string[]) => Promise<{ granted: number; denied: number }>;
   checkHostPermissions: (urls: string[]) => Promise<{ granted: number; denied: number }>;
   openSafeUrl: (url: string) => void;
@@ -232,7 +232,7 @@ export function createWidgetHostBridge(manifest: WidgetManifest): WidgetHostBrid
         const parsed = parseRssXml(response.text, feed);
         const cacheKey = `feedCache:${feed.url}`;
         await setWidgetDataValue(widgetId, cacheKey, { fetchedAt: Date.now(), items: parsed.items }).catch(() => {});
-        return { ok: true };
+        return { ok: true, ...(parsed.title ? { title: parsed.title } : {}) };
       } catch (error) {
         if (signal?.aborted) {
           return { ok: false, message: "Check cancelled." };

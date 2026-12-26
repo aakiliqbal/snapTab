@@ -16,6 +16,16 @@ type IFrameWidgetHostProps = {
   onUpdateSettings: (patch: Record<string, unknown>) => void;
 };
 
+const AUDIO_CHANNEL_NAME = "snaptab:widget-audio";
+let hostInstanceCounter = 0;
+
+function stripHostVisualSettings(
+  settings: Record<string, unknown> & { visual: WidgetVisualSettings }
+): Record<string, unknown> {
+  const { visual: _visual, ...widgetSettings } = settings;
+  return widgetSettings;
+}
+
 export function IFrameWidgetHost({
   manifest,
   mode = "widget",
@@ -61,6 +71,11 @@ export function IFrameWidgetHost({
   const updateSettingsRef = useRef(onUpdateSettings);
   updateSettingsRef.current = onUpdateSettings;
   const isReadyRef = useRef(false);
+  const audioInstanceIdRef = useRef<string | null>(null);
+  if (!audioInstanceIdRef.current) {
+    hostInstanceCounter += 1;
+    audioInstanceIdRef.current = `host-${Date.now()}-${hostInstanceCounter}-${Math.random().toString(16).slice(2, 8)}`;
+  }
   const lastEntryUrlRef = useRef<string | undefined>(undefined);
   const lastSettingsJsonRef = useRef<string | null>(null);
   const lastThemeJsonRef = useRef<string | null>(null);
@@ -87,19 +102,21 @@ export function IFrameWidgetHost({
       iframeRef.current?.contentWindow?.postMessage(message, targetOrigin);
     };
 
-    const respondOk = (requestId: string, result?: unknown) => {
-      postToWidget({ protocol: WIDGET_SDK_PROTOCOL, type: "RPC_RESPONSE", requestId, ok: true, result });
-    };
-
-    const respondError = (requestId: string, error: unknown) => {
-      postToWidget({
-        protocol: WIDGET_SDK_PROTOCOL,
-        type: "RPC_RESPONSE",
-        requestId,
-        ok: false,
-        error: error instanceof Error ? error.message : String(error ?? "Host request failed.")
+    const audioInstanceId = audioInstanceIdRef.current!;
+    const audioChannel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(AUDIO_CHANNEL_NAME) : null;
+    if (audioChannel) {
+      audioChannel.addEventListener("message", (bcEvent: MessageEvent) => {
+        const data = bcEvent.data as { type?: string; widgetId?: string; instanceId?: string } | null;
+        if (
+          data?.type === "AUDIO_CLAIM" &&
+          data.widgetId === manifest.id &&
+          data.instanceId !== audioInstanceId &&
+          isReadyRef.current
+        ) {
+          postToWidget({ protocol: WIDGET_SDK_PROTOCOL, type: "AUDIO_PAUSE" });
+        }
       });
-    };
+    }
 
     const handleMessage = (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) {
@@ -119,10 +136,27 @@ export function IFrameWidgetHost({
       const replyOrigin = event.origin === "null" ? "*" : expectedOrigin;
       const activeBridge = bridgeRef.current;
 
+      const replyOk = (requestId: string, result?: unknown) => {
+        postToWidget({ protocol: WIDGET_SDK_PROTOCOL, type: "RPC_RESPONSE", requestId, ok: true, result }, replyOrigin);
+      };
+
+      const replyError = (requestId: string, error: unknown) => {
+        postToWidget(
+          {
+            protocol: WIDGET_SDK_PROTOCOL,
+            type: "RPC_RESPONSE",
+            requestId,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error ?? "Host request failed.")
+          },
+          replyOrigin
+        );
+      };
+
       const msg = event.data;
       switch (msg.type) {
         case "READY": {
-          const initSettings = settingsRef.current;
+          const initSettings = stripHostVisualSettings(settingsRef.current);
           const initEnabled = enabledRef.current;
           const initTheme = { id: themeRef.current.id, tokens: { ...themeRef.current.tokens } };
           lastSettingsJsonRef.current = JSON.stringify({ enabled: initEnabled, settings: initSettings });
@@ -130,33 +164,36 @@ export function IFrameWidgetHost({
           isReadyRef.current = true;
           setIsReady(true);
           void activeBridge.storageSnapshot().then((storageSnapshot) => {
-            postToWidget({
-              protocol: WIDGET_SDK_PROTOCOL,
-              type: "INIT",
-              payload: {
-                widgetId: manifest.id,
-                mode,
-                enabled: initEnabled,
-                settings: initSettings,
-                theme: initTheme,
-                locale: typeof navigator !== "undefined" ? navigator.language : "en-US",
-                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                storageSnapshot
-              }
-            });
+            postToWidget(
+              {
+                protocol: WIDGET_SDK_PROTOCOL,
+                type: "INIT",
+                payload: {
+                  widgetId: manifest.id,
+                  mode,
+                  enabled: initEnabled,
+                  settings: initSettings,
+                  theme: initTheme,
+                  locale: typeof navigator !== "undefined" ? navigator.language : "en-US",
+                  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                  storageSnapshot
+                }
+              },
+              replyOrigin
+            );
           });
           break;
         }
         case "STORAGE_GET": {
-          activeBridge.storageGet(msg.key).then((result) => respondOk(msg.requestId, result), (err) => respondError(msg.requestId, err));
+          activeBridge.storageGet(msg.key).then((result) => replyOk(msg.requestId, result), (err) => replyError(msg.requestId, err));
           break;
         }
         case "STORAGE_SET": {
-          activeBridge.storageSet(msg.key, msg.value).then(() => respondOk(msg.requestId), (err) => respondError(msg.requestId, err));
+          activeBridge.storageSet(msg.key, msg.value).then(() => replyOk(msg.requestId), (err) => replyError(msg.requestId, err));
           break;
         }
         case "STORAGE_DELETE": {
-          activeBridge.storageDelete(msg.key).then(() => respondOk(msg.requestId), (err) => respondError(msg.requestId, err));
+          activeBridge.storageDelete(msg.key).then(() => replyOk(msg.requestId), (err) => replyError(msg.requestId, err));
           break;
         }
         case "HTTP_FETCH": {
@@ -175,34 +212,34 @@ export function IFrameWidgetHost({
                 replyOrigin
               )
             )
-            .catch((err) => respondError(msg.requestId, err));
+            .catch((err) => replyError(msg.requestId, err));
           break;
         }
         case "FEED_FETCH": {
           const feeds = Array.isArray(msg.feeds) ? msg.feeds : [];
           activeBridge
             .fetchFeeds(feeds, msg.options)
-            .then((result) => respondOk(msg.requestId, result), (err) => respondError(msg.requestId, err));
+            .then((result) => replyOk(msg.requestId, result), (err) => replyError(msg.requestId, err));
           break;
         }
         case "CHECK_FEED": {
           activeBridge
             .checkFeed(msg.feed)
-            .then((result) => respondOk(msg.requestId, result), (err) => respondError(msg.requestId, err));
+            .then((result) => replyOk(msg.requestId, result), (err) => replyError(msg.requestId, err));
           break;
         }
         case "REQUEST_PERMISSIONS": {
           const urls = Array.isArray(msg.urls) ? msg.urls : [];
           activeBridge
             .requestHostPermissions(urls)
-            .then((result) => respondOk(msg.requestId, result), (err) => respondError(msg.requestId, err));
+            .then((result) => replyOk(msg.requestId, result), (err) => replyError(msg.requestId, err));
           break;
         }
         case "CHECK_PERMISSIONS": {
           const urls = Array.isArray(msg.urls) ? msg.urls : [];
           activeBridge
             .checkHostPermissions(urls)
-            .then((result) => respondOk(msg.requestId, result), (err) => respondError(msg.requestId, err));
+            .then((result) => replyOk(msg.requestId, result), (err) => replyError(msg.requestId, err));
           break;
         }
         case "DOWNLOAD_FILE": {
@@ -219,6 +256,14 @@ export function IFrameWidgetHost({
         }
         case "OPEN_URL": {
           activeBridge.openSafeUrl(msg.url);
+          break;
+        }
+        case "AUDIO_CLAIM": {
+          audioChannel?.postMessage({
+            type: "AUDIO_CLAIM",
+            widgetId: manifest.id,
+            instanceId: audioInstanceId
+          });
           break;
         }
         case "NOTIFY_HEIGHT": {
@@ -240,6 +285,7 @@ export function IFrameWidgetHost({
     return () => {
       window.removeEventListener("message", handleMessage);
       window.clearTimeout(timeout);
+      audioChannel?.close();
     };
   }, [entryUrl, expectedOrigin, manifest.id, mode]);
 
@@ -248,7 +294,8 @@ export function IFrameWidgetHost({
       return;
     }
 
-    const nextJson = JSON.stringify({ enabled, settings });
+    const nextSettings = stripHostVisualSettings(settings);
+    const nextJson = JSON.stringify({ enabled, settings: nextSettings });
     if (nextJson === lastSettingsJsonRef.current) {
       return;
     }
@@ -258,7 +305,7 @@ export function IFrameWidgetHost({
       {
         protocol: WIDGET_SDK_PROTOCOL,
         type: "SETTINGS_CHANGED",
-        settings,
+        settings: nextSettings,
         enabled
       } satisfies HostToWidgetMessage,
       "*"

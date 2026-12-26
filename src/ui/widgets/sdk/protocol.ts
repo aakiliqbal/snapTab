@@ -1,12 +1,10 @@
-import type { WidgetVisualSettings } from "../../../domain/canvas";
-
 export const WIDGET_SDK_PROTOCOL = "snaptab:widget:v1" as const;
 
 export type WidgetInitPayload = {
   widgetId: string;
   mode: "widget" | "settings";
   enabled: boolean;
-  settings: Record<string, unknown> & { visual: WidgetVisualSettings };
+  settings: Record<string, unknown>;
   theme: {
     id: string;
     tokens: Record<string, string>;
@@ -21,6 +19,7 @@ export type HostToWidgetMessage =
   | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "SETTINGS_CHANGED"; settings: Record<string, unknown>; enabled?: boolean }
   | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "THEME_CHANGED"; theme: { id: string; tokens: Record<string, string> } }
   | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "VISIBILITY_CHANGED"; visible: boolean }
+  | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "AUDIO_PAUSE" }
   | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "RPC_RESPONSE"; requestId: string; ok: boolean; result?: unknown; error?: string };
 
 export type FeedRequestItem = {
@@ -48,6 +47,7 @@ export type WidgetToHostMessage =
   | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "DOWNLOAD_FILE"; filename: string; content: string; mimeType?: string }
   | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "UPDATE_SETTINGS"; patch: Record<string, unknown> }
   | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "OPEN_URL"; url: string }
+  | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "AUDIO_CLAIM" }
   | { protocol: typeof WIDGET_SDK_PROTOCOL; type: "NOTIFY_HEIGHT"; height: number };
 
 export function isWidgetToHostMessage(value: unknown): value is WidgetToHostMessage {
