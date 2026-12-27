@@ -1,6 +1,6 @@
 import { Component, CSSProperties, Suspense, lazy, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
-import { Check, LayoutGrid, Settings, SlidersHorizontal, Store } from "lucide-react";
-import { AnimatePresence, MotionConfig } from "motion/react";
+import { Check, LayoutGrid, Settings, SlidersHorizontal, Sparkles, Store, X } from "lucide-react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { getThemePreset } from "../../domain/themes";
 import { subscribeToExternalTabStateChanges, useTabStore } from "../../stores/useTabStore";
 import { useHydrationStore } from "../../stores/useHydrationStore";
@@ -13,6 +13,18 @@ import { LiveWallpaper } from "../wallpaper/LiveWallpaper";
 import { isLiveBackgroundId } from "../wallpaper/liveBackgrounds";
 import { extractWallpaperPalette, type DynamicWallpaperPalette } from "../wallpaper/wallpaperPalette";
 import { WidgetStoreDrawer } from "../store/WidgetStoreDrawer";
+import {
+  fetchGitHubReleases,
+  getInstalledExtensionInfo,
+  isVersionNewer,
+  readCachedUpdateInfo,
+  readLastSeenVersion,
+  reloadExtensionToUpdate,
+  subscribeUpdateAvailable,
+  writeLastSeenVersion,
+  type ReleaseSummary
+} from "../../infrastructure/updateChecker";
+import { WhatsNewModal } from "../updates/WhatsNewModal";
 
 const SettingsDrawer = lazy(() => import("../settings/SettingsDrawer").then((module) => ({ default: module.SettingsDrawer })));
 const FolderModal = lazy(() => import("../modals/FolderModal").then((module) => ({ default: module.FolderModal })));
@@ -100,6 +112,66 @@ export function App() {
   const [canvasMenuTrigger, setCanvasMenuTrigger] = useState<{ nonce: number; x: number; y: number } | null>(null);
   const [outgoingDragSource, setOutgoingDragSource] = useState<DragSource | null>(null);
   const wallpaperVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const [installedInfo] = useState(() => getInstalledExtensionInfo());
+  const [releases, setReleases] = useState<ReleaseSummary[]>([]);
+  const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
+  const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
+  const [lastSeenVersion, setLastSeenVersion] = useState<string | null>(null);
+  const [readyToReloadVersion, setReadyToReloadVersion] = useState<string | null>(null);
+  const [toastDismissed, setToastDismissed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void readLastSeenVersion().then((seen) => {
+      if (active) setLastSeenVersion(seen);
+    });
+    void readCachedUpdateInfo().then((cached) => {
+      if (active && cached?.releases.length) setReleases(cached.releases);
+    });
+    void fetchGitHubReleases().then((next) => {
+      if (active && next.length) setReleases(next);
+    });
+    const unsubUpdate = subscribeUpdateAvailable((version) => {
+      if (active) {
+        setReadyToReloadVersion(version);
+        setToastDismissed(false);
+      }
+    });
+    return () => {
+      active = false;
+      unsubUpdate();
+    };
+  }, []);
+
+  async function checkForUpdatesNow() {
+    setIsCheckingUpdates(true);
+    try {
+      const next = await fetchGitHubReleases({ force: true });
+      if (next.length) setReleases(next);
+    } finally {
+      setIsCheckingUpdates(false);
+    }
+  }
+
+  function openWhatsNew() {
+    setIsWhatsNewOpen(true);
+    setToastDismissed(true);
+    setLastSeenVersion(installedInfo.version);
+    void writeLastSeenVersion(installedInfo.version);
+  }
+
+  const latestRelease = releases[0] ?? null;
+  const hasNewerRelease = Boolean(
+    latestRelease && isVersionNewer(latestRelease.version, installedInfo.version)
+  );
+  const hasJustUpdated = Boolean(
+    installedInfo.isExtension &&
+      lastSeenVersion &&
+      isVersionNewer(installedInfo.version, lastSeenVersion)
+  );
+  const showToolbarDot = Boolean(readyToReloadVersion || hasNewerRelease || hasJustUpdated);
+  const showUpdateToast = Boolean(!toastDismissed && !isWhatsNewOpen && (readyToReloadVersion || hasNewerRelease || hasJustUpdated));
 
   useEffect(() => subscribeToExternalTabStateChanges(), []);
 
@@ -275,6 +347,21 @@ export function App() {
               <span>{isCanvasEditMode ? "Done" : "Edit"}</span>
             </button>
             <button
+              className="whatsnew-button"
+              type="button"
+              aria-label="What's new and updates"
+              title="What's new & updates"
+              onClick={openWhatsNew}
+            >
+              <Sparkles size={18} strokeWidth={2.1} aria-hidden="true" />
+              {showToolbarDot ? (
+                <span
+                  aria-hidden="true"
+                  className={`whatsnew-dot${readyToReloadVersion || hasNewerRelease ? " update" : ""}`}
+                />
+              ) : null}
+            </button>
+            <button
               className="store-button"
               type="button"
               aria-label="Open widget store"
@@ -307,18 +394,74 @@ export function App() {
           />
         </section>
 
+        <AnimatePresence>
+          {showUpdateToast ? (
+            <motion.div
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              className={`wn-toast${readyToReloadVersion || hasNewerRelease ? " is-update" : ""}`}
+              exit={{ opacity: 0, y: -10, scale: 0.95 }}
+              initial={{ opacity: 0, y: -12, scale: 0.95 }}
+              key="wn-toast"
+              role="status"
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <button
+                className="wn-toast-main"
+                onClick={() => (readyToReloadVersion ? reloadExtensionToUpdate() : openWhatsNew())}
+                type="button"
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>
+                  {readyToReloadVersion
+                    ? `Update v${readyToReloadVersion} ready · Reload`
+                    : hasNewerRelease && latestRelease
+                      ? `SnapTab v${latestRelease.version} available · View`
+                      : `Updated to v${installedInfo.version} · What's new`}
+                </span>
+              </button>
+              <button
+                aria-label="Dismiss update notification"
+                className="wn-toast-dismiss"
+                onClick={() => {
+                  setToastDismissed(true);
+                  if (hasJustUpdated) {
+                    setLastSeenVersion(installedInfo.version);
+                    void writeLastSeenVersion(installedInfo.version);
+                  }
+                }}
+                type="button"
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
         <OverlayErrorBoundary
           onDismiss={() => {
             controller.setIsWidgetStoreOpen(false);
             controller.setIsSettingsDrawerOpen(false);
+            setIsWhatsNewOpen(false);
             controller.setActiveFolderId(null);
             controller.setShortcutDraft(null);
             controller.setFolderDraft(null);
           }}
-          resetKey={`${controller.isWidgetStoreOpen}-${controller.isSettingsDrawerOpen}-${controller.activeFolder?.id ?? ""}-${Boolean(controller.shortcutDraft)}-${Boolean(controller.folderDraft)}`}
+          resetKey={`${controller.isWidgetStoreOpen}-${controller.isSettingsDrawerOpen}-${isWhatsNewOpen}-${controller.activeFolder?.id ?? ""}-${Boolean(controller.shortcutDraft)}-${Boolean(controller.folderDraft)}`}
         >
           <Suspense fallback={null}>
             <AnimatePresence>
+              {isWhatsNewOpen ? (
+                <WhatsNewModal
+                  close={() => setIsWhatsNewOpen(false)}
+                  installedInfo={installedInfo}
+                  isChecking={isCheckingUpdates}
+                  key="whats-new-modal"
+                  onCheckUpdates={checkForUpdatesNow}
+                  readyToReloadVersion={readyToReloadVersion}
+                  releases={releases}
+                />
+              ) : null}
+
               {controller.isWidgetStoreOpen ? (
               <WidgetStoreDrawer
                 canvasMetrics={canvasMetrics}

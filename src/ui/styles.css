@@ -5,6 +5,7 @@
 @import "./canvas/fine-position.css";
 @import "./settings/settings.css";
 @import "./store/store.css";
+@import "./updates/whats-new.css";
 @import "./widgets/widgets.css";
 @import "./widgets/shortcut-grid/folder-panel.css";
 @import "./modals/modals.css";
