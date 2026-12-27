@@ -41,7 +41,10 @@ function createFirefoxManifestPlugin(isFirefox: boolean): Plugin {
       manifest.browser_specific_settings = {
         gecko: {
           id: "snaptab@aakiliqbal.dev",
-          strict_min_version: "128.0"
+          strict_min_version: "128.0",
+          data_collection_permissions: {
+            required: ["none"]
+          }
         }
       };
       writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");

@@ -73,7 +73,9 @@ jobs:
           fi
 
       - name: Build extension
-        run: npm run build
+        run: |
+          npm run build
+          npm run build:firefox
 
       - name: Package extension
         env:
@@ -85,6 +87,11 @@ jobs:
           (
             cd dist
             zip -r ../snaptab-${{ steps.version.outputs.tag }}.zip .
+          )
+
+          (
+            cd dist-firefox
+            zip -r ../snaptab-firefox-${{ steps.version.outputs.tag }}.zip .
           )
 
           if [ -n "$CRX_PRIVATE_KEY" ]; then
@@ -99,6 +106,7 @@ jobs:
             --keyPath "$KEY_PATH"
 
           test -s "snaptab-${{ steps.version.outputs.tag }}.zip"
+          test -s "snaptab-firefox-${{ steps.version.outputs.tag }}.zip"
           test -s "snaptab-${{ steps.version.outputs.tag }}.crx"
 
       - name: Generate changelog
@@ -117,3 +125,4 @@ jobs:
           files: |
             snaptab-${{ steps.version.outputs.tag }}.zip
             snaptab-${{ steps.version.outputs.tag }}.crx
+            snaptab-firefox-${{ steps.version.outputs.tag }}.zip
