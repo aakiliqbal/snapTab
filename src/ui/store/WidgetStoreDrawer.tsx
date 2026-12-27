@@ -7,10 +7,11 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  Sparkles,
   Trash2,
   X
 } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import type { CanvasGrid } from "../../domain/canvas";
 import type { InstalledWidgetRecord, TabState } from "../../domain/tabState";
 import type { WidgetManifest } from "../../domain/widgetContract";
@@ -114,6 +115,20 @@ export function WidgetStoreDrawer({
       setIsRefreshing(false);
     }
   }, [tabState.widgetRepos, updateWidgetRepoStatus]);
+
+  useEffect(() => {
+    if (!pendingInstall) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setPendingInstall(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [pendingInstall]);
 
   useEffect(() => {
     let cancelled = false;
@@ -322,42 +337,6 @@ export function WidgetStoreDrawer({
             </div>
           ) : null}
           {statusMessage ? <div className="store-banner">{statusMessage}</div> : null}
-
-          {pendingInstall ? (
-            <div className="store-confirm-box" role="region" aria-label="Confirm widget permissions">
-              <strong>
-                <ShieldAlert size={13} aria-hidden="true" style={{ verticalAlign: "middle", marginRight: 5 }} />
-                Install {pendingInstall.manifest.name}?
-              </strong>
-              <span>
-                Runtime: <strong>{pendingInstall.manifest.runtime === "iframe" ? "Sandboxed Web App" : "Declarative"}</strong>
-              </span>
-              {pendingInstall.manifest.permissions.networkOrigins?.length ? (
-                <>
-                  <span>Requests access to:</span>
-                  <ul>
-                    {pendingInstall.manifest.permissions.networkOrigins.map((origin) => (
-                      <li key={origin}>{origin}</li>
-                    ))}
-                  </ul>
-                </>
-              ) : null}
-              {pendingInstall.manifest.permissions.userDefinedOrigins ? (
-                <span>Can fetch URLs you explicitly add in widget settings.</span>
-              ) : null}
-              {pendingInstall.manifest.runtime === "iframe" && pendingInstall.manifest.entry?.url ? (
-                <span>Loads external page: {pendingInstall.manifest.entry.url}</span>
-              ) : null}
-              <div className="store-widget-actions">
-                <button className="store-action-btn" onClick={() => setPendingInstall(null)} type="button">
-                  Cancel
-                </button>
-                <button className="store-action-btn primary" onClick={confirmPendingInstall} type="button">
-                  Confirm & Install
-                </button>
-              </div>
-            </div>
-          ) : null}
 
           {activeTab === "discover" ? (
             <>
@@ -631,6 +610,113 @@ export function WidgetStoreDrawer({
           ) : null}
         </div>
       </motion.aside>
+
+      <AnimatePresence>
+        {pendingInstall ? (
+          <motion.div
+            animate={{ opacity: 1 }}
+            className="store-confirm-backdrop"
+            exit={{ opacity: 0 }}
+            initial={{ opacity: 0 }}
+            key="store-confirm-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                setPendingInstall(null);
+              }
+            }}
+            role="presentation"
+            transition={{ duration: 0.16, ease: "easeOut" }}
+          >
+            <motion.section
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              aria-labelledby="store-confirm-title"
+              aria-modal="true"
+              className="store-confirm-modal"
+              exit={{ opacity: 0, scale: 0.94, y: 12 }}
+              initial={{ opacity: 0, scale: 0.92, y: 16 }}
+              onMouseDown={(event) => event.stopPropagation()}
+              role="alertdialog"
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <header className="store-confirm-head">
+                <div className="store-widget-icon store-confirm-icon" aria-hidden="true">
+                  {pendingInstall.entry.iconUrl ? (
+                    <img alt="" src={pendingInstall.entry.iconUrl} />
+                  ) : (
+                    <ShieldAlert size={20} />
+                  )}
+                </div>
+                <div className="store-widget-meta">
+                  <div className="store-widget-title-row">
+                    <h2 id="store-confirm-title">Install {pendingInstall.manifest.name}</h2>
+                    {pendingInstall.entry.isOfficial ? (
+                      <span className="store-badge official">Official</span>
+                    ) : null}
+                  </div>
+                  <span className="store-widget-sub">
+                    v{pendingInstall.manifest.version} · {pendingInstall.manifest.author} · {pendingInstall.entry.repoName}
+                  </span>
+                </div>
+              </header>
+
+              {pendingInstall.manifest.description ? (
+                <p className="store-widget-desc">{pendingInstall.manifest.description}</p>
+              ) : null}
+
+              <div className="store-confirm-details">
+                <div className="store-confirm-row">
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>
+                    Runtime:{" "}
+                    <strong>
+                      {pendingInstall.manifest.runtime === "iframe" ? "Sandboxed Web App" : "Declarative"}
+                    </strong>
+                  </span>
+                </div>
+
+                {pendingInstall.manifest.permissions.networkOrigins?.length ? (
+                  <div className="store-confirm-group">
+                    <span>Network access requested:</span>
+                    <div className="store-confirm-chips">
+                      {pendingInstall.manifest.permissions.networkOrigins.map((origin) => (
+                        <code key={origin}>{origin.replace(/^https?:\/\//, "")}</code>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {pendingInstall.manifest.permissions.userDefinedOrigins ? (
+                  <div className="store-confirm-row">
+                    <span>Can fetch URLs you explicitly add in widget settings.</span>
+                  </div>
+                ) : null}
+
+                {pendingInstall.manifest.runtime === "iframe" && pendingInstall.manifest.entry?.url ? (
+                  <div className="store-confirm-group">
+                    <span>Loads sandboxed page:</span>
+                    <span className="store-repo-url">{pendingInstall.manifest.entry.url}</span>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="store-confirm-actions">
+                <button className="store-action-btn" onClick={() => setPendingInstall(null)} type="button">
+                  Cancel
+                </button>
+                <button
+                  autoFocus
+                  className="store-action-btn primary"
+                  onClick={confirmPendingInstall}
+                  type="button"
+                >
+                  <Download size={13} aria-hidden="true" />
+                  <span>Confirm & Install</span>
+                </button>
+              </div>
+            </motion.section>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </motion.div>
   );
 }

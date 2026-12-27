@@ -280,20 +280,97 @@
   word-break: break-all;
 }
 
-.store-confirm-box {
+.store-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
   display: grid;
-  gap: 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-accent, #7dd3fc) 45%, transparent);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--theme-accent, #7dd3fc) 10%, transparent);
-  padding: 10px 12px;
-  font-size: 12px;
+  place-items: center;
+  padding: 20px;
+  background: rgba(7, 12, 18, 0.56);
+  backdrop-filter: blur(8px);
 }
 
-.store-confirm-box ul {
+.store-confirm-modal {
+  display: grid;
+  gap: 14px;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  border: 1px solid color-mix(in srgb, var(--theme-accent, #7dd3fc) 38%, var(--theme-border, rgba(255, 255, 255, 0.16)));
+  border-radius: 22px;
+  background: var(--theme-modal-surface-bg, rgba(15, 23, 42, 0.96));
+  color: var(--theme-modal-text, #f8fafc);
+  padding: 20px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.5);
+}
+
+.store-confirm-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.store-confirm-head h2 {
   margin: 0;
-  padding-left: 18px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.store-confirm-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+
+.store-confirm-details {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.12));
+  border-radius: 14px;
+  background: var(--theme-settings-card-bg, rgba(255, 255, 255, 0.05));
+  padding: 12px;
+  font-size: 12px;
   color: var(--theme-muted-text, rgba(226, 232, 240, 0.85));
+}
+
+.store-confirm-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.store-confirm-row svg {
+  color: var(--theme-accent, #7dd3fc);
+  flex: 0 0 auto;
+}
+
+.store-confirm-group {
+  display: grid;
+  gap: 6px;
+}
+
+.store-confirm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.store-confirm-chips code {
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.14));
+  border-radius: 8px;
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
+  color: var(--theme-text, #f8fafc);
+  font-size: 11px;
+  padding: 3px 7px;
+}
+
+.store-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .store-empty {
