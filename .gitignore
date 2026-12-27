@@ -3,9 +3,18 @@ dist/
 dist-firefox/
 test-results/
 graphify-out/
+# Local AI tooling
+.agents/
+.impeccable/
 .codex/
 .opencode/
-.impeccable/
+.claude/
+.cursor/
+.gemini/
+.windsurf/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
 references/
 .DS_Store
 *.log
