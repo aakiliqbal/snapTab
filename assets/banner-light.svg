@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="SnapTab — Local-first new tab workspace">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="52%" stop-color="#eff6ff"/>
+      <stop offset="100%" stop-color="#f5f3ff"/>
+    </linearGradient>
+    <radialGradient id="orbA" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbB" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#0369a1"/>
+      <stop offset="100%" stop-color="#6d28d9"/>
+    </linearGradient>
+    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#0284c7" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="cardClip">
+      <rect width="1200" height="280" rx="26"/>
+    </clipPath>
+    <style>
+      .orb1 { animation: floatA 12s ease-in-out infinite alternate; }
+      .orb2 { animation: floatB 14s ease-in-out infinite alternate; }
+      .contour { animation: pulse 8s ease-in-out infinite; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif; font-weight: 800; letter-spacing: -0.04em; }
+      .kicker { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif; font-weight: 700; letter-spacing: 0.22em; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif; font-weight: 500; }
+      @keyframes floatA { from { transform: translate(0px, 0px); } to { transform: translate(48px, 18px); } }
+      @keyframes floatB { from { transform: translate(0px, 0px); } to { transform: translate(-44px, -16px); } }
+      @keyframes pulse { 0%, 100% { opacity: 0.16; } 50% { opacity: 0.28; } }
+      @media (prefers-reduced-motion: reduce) {
+        .orb1, .orb2, .contour { animation: none; }
+      }
+    </style>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect width="1200" height="280" fill="url(#bg)"/>
+    <circle class="orb1" cx="240" cy="70" r="240" fill="url(#orbA)"/>
+    <circle class="orb2" cx="960" cy="220" r="260" fill="url(#orbB)"/>
+    <g class="contour" fill="none" stroke="#0284c7" stroke-width="1">
+      <ellipse cx="600" cy="300" rx="220" ry="70"/>
+      <ellipse cx="600" cy="300" rx="340" ry="110"/>
+      <ellipse cx="600" cy="300" rx="470" ry="155"/>
+      <ellipse cx="600" cy="300" rx="610" ry="205"/>
+      <ellipse cx="600" cy="300" rx="760" ry="260"/>
+    </g>
+    <rect x="492" y="54" width="216" height="28" rx="14" fill="rgba(2,132,199,0.09)" stroke="rgba(2,132,199,0.28)"/>
+    <text class="kicker" x="600" y="72.5" text-anchor="middle" font-size="11" fill="#0369a1">CHROME &amp; FIREFOX · MV3</text>
+    <text class="title" x="600" y="160" text-anchor="middle" font-size="84" fill="url(#titleGrad)">SnapTab</text>
+    <rect x="420" y="182" width="360" height="2" rx="1" fill="url(#lineGrad)"/>
+    <text class="sub" x="600" y="218" text-anchor="middle" font-size="21" fill="rgba(15,23,42,0.74)">A local-first, Android-launcher style new tab workspace</text>
+    <rect x="0.75" y="0.75" width="1198.5" height="278.5" rx="25.25" fill="none" stroke="rgba(15,23,42,0.1)" stroke-width="1.5"/>
+  </g>
+</svg>
