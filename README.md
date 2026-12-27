@@ -8,23 +8,23 @@
 
 <br />
 
-[![Typing SVG](https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=20&duration=2800&pause=1100&color=7DD3FC&center=true&vCenter=true&width=720&lines=Web+%26+AI+Search+with+predictive+autocomplete;Live+WebGL2+wallpapers+with+Battery+Saver+mode;Modular+Widget+Store+inspired+by+Komikku;19+Android-launcher+style+page+transitions;100%25+local-first+%E2%80%94+no+account%2C+no+cloud%2C+no+tracking)](https://github.com/aakiliqbal/snapTab)
+[![Typing SVG](https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=20&duration=2800&pause=1100&color=7DD3FC&center=true&vCenter=true&width=760&lines=Web+%26+AI+Search+with+predictive+autocomplete;Live+WebGL2+wallpapers+with+Battery+Saver+mode;Modular+Widget+Store+inspired+by+Komikku;19+Android-launcher+style+page+transitions;100%25+local-first+%E2%80%94+no+account%2C+no+cloud%2C+no+tracking)](https://github.com/aakiliqbal/snapTab)
 
 <p>
-  <a href="https://chromewebstore.google.com/detail/snaptab/goaapjbfhojeakbmoimclndfpikjknna"><img alt="Chrome Web Store" src="https://img.shields.io/badge/Chrome_Web_Store-Install_Now-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" /></a>
-  <a href="https://github.com/aakiliqbal/snapTab/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/aakiliqbal/snapTab?style=for-the-badge&color=38bdf8&label=Release" /></a>
-  <a href="https://github.com/aakiliqbal/snapTab/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/aakiliqbal/snapTab?style=for-the-badge&color=fbbf24" /></a>
-  <a href="https://github.com/sponsors/aakiliqbal"><img alt="GitHub Sponsors" src="https://img.shields.io/badge/Sponsor-GitHub_Sponsors-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" /></a>
+  <a href="https://chromewebstore.google.com/detail/snaptab/goaapjbfhojeakbmoimclndfpikjknna"><img alt="Chrome Web Store" src="https://badgen.net/badge/Chrome%20Web%20Store/Install%20Now/4285F4?icon=chrome&scale=1.18" /></a>
+  <a href="https://github.com/aakiliqbal/snapTab/releases/latest"><img alt="Latest Release" src="https://badgen.net/github/release/aakiliqbal/snapTab?label=Release&color=38bdf8&scale=1.18" /></a>
+  <a href="https://github.com/aakiliqbal/snapTab/stargazers"><img alt="GitHub Stars" src="https://badgen.net/github/stars/aakiliqbal/snapTab?label=Stars&color=F59E0B&scale=1.18" /></a>
+  <a href="https://github.com/sponsors/aakiliqbal"><img alt="GitHub Sponsors" src="https://badgen.net/badge/Sponsor/GitHub%20Sponsors/EC4899?icon=github&scale=1.18" /></a>
 </p>
 
 <p>
-  <img alt="Manifest V3" src="https://img.shields.io/badge/Manifest-V3-4285F4?style=flat-square&logo=googlechrome&logoColor=white" />
-  <img alt="Firefox" src="https://img.shields.io/badge/Firefox-Supported-FF7139?style=flat-square&logo=firefoxbrowser&logoColor=white" />
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" />
-  <img alt="TypeScript 5.9" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" />
-  <img alt="Vite 7" src="https://img.shields.io/badge/Vite-7.1-646CFF?style=flat-square&logo=vite&logoColor=white" />
-  <img alt="Zustand" src="https://img.shields.io/badge/Zustand-5.0-443E38?style=flat-square" />
-  <img alt="Vitest" src="https://img.shields.io/badge/Vitest-180+_tests-6E9F18?style=flat-square&logo=vitest&logoColor=white" />
+  <img alt="Manifest V3" src="https://badgen.net/badge/Manifest/V3/4285F4?icon=chrome" />
+  <img alt="Firefox Supported" src="https://badgen.net/badge/Firefox/Supported/FF7139" />
+  <img alt="React 19" src="https://badgen.net/badge/React/19/087EA4" />
+  <img alt="TypeScript 5.9" src="https://badgen.net/badge/TypeScript/5.9/3178C6?icon=typescript" />
+  <img alt="Vite 7" src="https://badgen.net/badge/Vite/7.1/646CFF" />
+  <img alt="Zustand 5" src="https://badgen.net/badge/Zustand/5.0/443E38" />
+  <img alt="Vitest 180+ tests" src="https://badgen.net/badge/Vitest/180%2B%20tests/6E9F18" />
   <img alt="Visitors" src="https://api.visitorbadge.io/api/visitors?path=aakiliqbal%2FsnapTab&label=Visitors&countColor=%230ea5e9&style=flat-square" />
 </p>
 
@@ -276,7 +276,7 @@ SnapTab is strictly **local-first** — there is no backend account, telemetry, 
 SnapTab is free and open-source. If it makes your browser feel a little calmer and faster, consider starring the repo or sponsoring development!
 
 <a href="https://github.com/sponsors/aakiliqbal">
-  <img alt="Sponsor aakiliqbal on GitHub Sponsors" src="https://img.shields.io/badge/Sponsor_%40aakiliqbal-GitHub_Sponsors-ec4899?style=for-the-badge&logo=githubsponsors&logoColor=white" />
+  <img alt="Sponsor @aakiliqbal on GitHub Sponsors" src="https://badgen.net/badge/Sponsor%20%40aakiliqbal/GitHub%20Sponsors/EC4899?icon=github&scale=1.25" />
 </a>
 
 </div>
