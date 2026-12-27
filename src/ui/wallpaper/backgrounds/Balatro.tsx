@@ -24,6 +24,8 @@ export interface BalatroProps {
   lightMode?: boolean;
   opacity?: number;
   maxDevicePixelRatio?: number;
+  maxFps?: number;
+  paused?: boolean;
   className?: string;
   style?: CSSProperties;
 }
@@ -49,6 +51,8 @@ interface Settings {
   light: boolean;
   opacity: number;
   maxRatio: number;
+  maxFps: number;
+  paused: boolean;
 }
 
 interface Program {
@@ -292,6 +296,8 @@ const Balatro = ({
   lightMode = false,
   opacity = 1,
   maxDevicePixelRatio = 2,
+  maxFps = 60,
+  paused = false,
   className = '',
   style
 }: BalatroProps) => {
@@ -320,7 +326,9 @@ const Balatro = ({
     intro,
     light: lightMode,
     opacity: clamp(opacity, 0, 1),
-    maxRatio: clamp(maxDevicePixelRatio, 0.5, 3)
+    maxRatio: clamp(maxDevicePixelRatio, 0.5, 3),
+    maxFps: clamp(maxFps, 10, 120),
+    paused
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -499,11 +507,17 @@ const Balatro = ({
       }
       if (lost) return;
       const s = settingsRef.current;
+      if (s.maxFps < 59 && last > 0 && now - last < 1000 / s.maxFps - 1.5) {
+        if (visible && pageVisible && !s.paused) raf = requestAnimationFrame(frame);
+        return;
+      }
       const dt = clamp((now - last) / 1000 || 0, 0, 0.05);
       last = Math.max(last, now);
       const pace = reduced ? 0.2 : 1;
-      flow += dt * s.speed * 7 * pace;
-      spin += dt * s.rotation * 0.2 * pace;
+      if (!s.paused) {
+        flow += dt * s.speed * 7 * pace;
+        spin += dt * s.rotation * 0.2 * pace;
+      }
       if (opening < 1) opening = Math.min(1, opening + dt / 2.2);
 
       const tracking = s.mouse && pointer.inside;
@@ -607,7 +621,7 @@ const Balatro = ({
       }
 
       const settling = Math.abs(steerTarget - steer.value) > 0.0005 || field.energy > 0.05 || twirls.length > 0;
-      const busy = s.speed > 0 || s.rotation !== 0 || opening < 1 || settling;
+      const busy = !s.paused && (s.speed > 0 || s.rotation !== 0 || opening < 1 || settling);
       if (busy && visible && pageVisible) raf = requestAnimationFrame(frame);
     };
 

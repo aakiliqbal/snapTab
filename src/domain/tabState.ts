@@ -105,10 +105,16 @@ export type InstalledWidgetRecord = {
   pendingSync?: boolean;
 };
 
+export type LiveWallpaperQuality = "auto" | "low" | "medium" | "high";
+export type PerformanceMode = "quality" | "balanced" | "saver";
+
 export type LiveWallpaperConfig = {
   preset?: string;
   speed?: number;
   mouseInteraction?: boolean;
+  quality?: LiveWallpaperQuality;
+  maxFps?: 30 | 60;
+  pauseWhenInactive?: boolean;
 };
 
 export type TabState = {
@@ -131,6 +137,8 @@ export type TabState = {
   widgetColor: string;
   /** Automatically match global widget surface and gradient accent colors to the active wallpaper. */
   dynamicWidgetColor: boolean;
+  /** Global performance & battery preset controlling live wallpaper resolution, FPS, blur, and motion. */
+  performanceMode: PerformanceMode;
   tiles: Record<TileId, Tile>;
   pages: ShortcutPage[];
   widgetRepos: WidgetRepoRecord[];
@@ -555,6 +563,7 @@ export const defaultTabState: TabState = {
   widgetOpacity: 100,
   widgetColor: "#0f172a",
   dynamicWidgetColor: false,
+  performanceMode: "balanced",
   tiles: Object.fromEntries([...defaultShortcutTiles, ...defaultFolders].map((tile) => [tile.id, tile])),
   pages: [
     {
@@ -743,6 +752,10 @@ export function normalizeTabState(value: Partial<TabState> & { schemaVersion?: n
     widgetOpacity: clampInteger(value.widgetOpacity, 0, 100, defaultTabState.widgetOpacity),
     widgetColor: isHexColor(value.widgetColor) ? value.widgetColor.toLowerCase() : defaultTabState.widgetColor,
     dynamicWidgetColor: typeof value.dynamicWidgetColor === "boolean" ? value.dynamicWidgetColor : false,
+    performanceMode:
+      value.performanceMode === "quality" || value.performanceMode === "balanced" || value.performanceMode === "saver"
+        ? value.performanceMode
+        : defaultTabState.performanceMode,
     tiles,
     pages,
     widgetRepos,
@@ -870,6 +883,20 @@ function normalizeWallpaper(value: unknown): TabState["wallpaper"] {
     }
     if (typeof rawConfig.mouseInteraction === "boolean") {
       liveConfig.mouseInteraction = rawConfig.mouseInteraction;
+    }
+    if (
+      rawConfig.quality === "auto" ||
+      rawConfig.quality === "low" ||
+      rawConfig.quality === "medium" ||
+      rawConfig.quality === "high"
+    ) {
+      liveConfig.quality = rawConfig.quality;
+    }
+    if (rawConfig.maxFps === 30 || rawConfig.maxFps === 60) {
+      liveConfig.maxFps = rawConfig.maxFps;
+    }
+    if (typeof rawConfig.pauseWhenInactive === "boolean") {
+      liveConfig.pauseWhenInactive = rawConfig.pauseWhenInactive;
     }
     return {
       type: "live",

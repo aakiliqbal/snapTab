@@ -52,6 +52,7 @@ export interface AcidSquaresProps extends HTMLAttributes<HTMLDivElement> {
   lightMode?: boolean;
   paused?: boolean;
   dpr?: number;
+  maxFps?: number;
 }
 
 type Light = [number, number, number, number, number];
@@ -94,6 +95,7 @@ type Settings = {
   lightMode: boolean;
   paused: boolean;
   dpr?: number;
+  maxFps: number;
 };
 
 type Surface = { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation | null> };
@@ -583,6 +585,7 @@ const AcidSquares = ({
   lightMode = false,
   paused = false,
   dpr,
+  maxFps = 60,
   ...rest
 }: AcidSquaresProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -625,7 +628,8 @@ const AcidSquares = ({
     mesh: MESH[detail] || MESH.medium,
     lightMode,
     paused,
-    dpr
+    dpr,
+    maxFps: clamp(maxFps, 10, 120)
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -900,6 +904,10 @@ const AcidSquares = ({
       raf = 0;
       if (!alive || !visible || document.hidden) return;
       const s = settingsRef.current;
+      if (s.maxFps < 59 && last > 0 && now - last < 1000 / s.maxFps - 1.5) {
+        if (!s.paused) raf = requestAnimationFrame(frame);
+        return;
+      }
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
       last = now;
       const moving = !s.paused && !reduce;

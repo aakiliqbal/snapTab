@@ -13,9 +13,27 @@
     0 18px 44px rgba(0, 0, 0, var(--widget-shadow-opacity, 0)),
     inset 0 1px 0 color-mix(in srgb, var(--widget-border-color, #ffffff) calc(var(--widget-border-opacity, 0) * 100%), transparent);
   padding: var(--widget-padding, 0);
-  backdrop-filter: blur(calc(var(--widget-bg-opacity, 0) * 36px)) saturate(1.2);
+  backdrop-filter: blur(calc(var(--widget-bg-opacity, 0) * 24px)) saturate(1.18);
   transition:
     border-color var(--ui-duration-normal, 200ms) var(--ui-ease-out),
     box-shadow var(--ui-duration-normal, 200ms) var(--ui-ease-out),
     background var(--ui-duration-normal, 200ms) var(--ui-ease-out);
+}
+
+[data-perf="quality"] .widget-surface {
+  backdrop-filter: blur(calc(var(--widget-bg-opacity, 0) * 36px)) saturate(1.2);
+}
+
+[data-perf="saver"] .widget-surface,
+[data-perf="saver"] .toolbar button,
+[data-perf="saver"] .settings-drawer,
+[data-perf="saver"] .widget-store-drawer,
+[data-perf="saver"] .wn-modal,
+[data-perf="saver"] .wn-toast,
+[data-perf="saver"] .wn-support-overlay,
+[data-perf="saver"] .search-provider-popover,
+[data-perf="saver"] .widget-context-menu,
+[data-perf="saver"] .folder-panel,
+[data-perf="saver"] .fine-position-panel {
+  backdrop-filter: none !important;
 }

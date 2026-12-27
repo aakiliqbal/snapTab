@@ -292,11 +292,15 @@ export function App() {
   }
 
   return (
-    <MotionConfig reducedMotion="user">
-      <main className="new-tab" data-theme={theme.id} style={layoutStyle}>
+    <MotionConfig reducedMotion={tabState.performanceMode === "saver" ? "always" : "user"}>
+      <main className="new-tab" data-perf={tabState.performanceMode} data-theme={theme.id} style={layoutStyle}>
         <div className="wallpaper" aria-hidden="true">
           {tabState.wallpaper.type === "live" && isLiveBackgroundId(tabState.wallpaper.value) ? (
-            <LiveWallpaper config={tabState.wallpaper.liveConfig} id={tabState.wallpaper.value} />
+            <LiveWallpaper
+              config={tabState.wallpaper.liveConfig}
+              id={tabState.wallpaper.value}
+              performanceMode={tabState.performanceMode}
+            />
           ) : wallpaperSource?.kind === "image" ? (
             <img className="wallpaper-media" src={wallpaperSource.url} alt="" />
           ) : wallpaperSource?.kind === "video" ? (
@@ -479,9 +483,11 @@ export function App() {
               <SettingsDrawer
                 activeCanvasPageId={controller.activeCanvasPageId}
                 activeThemeId={tabState.themeId}
+                performanceMode={tabState.performanceMode}
                 backupMessage={controller.backupMessage}
                 canvas={tabState.canvas}
                 changeTheme={controller.changeTheme}
+                changePerformanceMode={controller.changePerformanceMode}
                 changeWallpaperSetting={controller.changeWallpaperSetting}
                 changeWidgetOpacity={controller.changeWidgetOpacity}
                 changeWidgetColor={controller.changeWidgetColor}

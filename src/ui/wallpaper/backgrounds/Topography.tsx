@@ -51,6 +51,8 @@ export interface TopographyProps {
   intro?: boolean;
   lightMode?: boolean;
   dpr?: number;
+  maxFps?: number;
+  paused?: boolean;
   className?: string;
   style?: CSSProperties;
 }
@@ -801,6 +803,8 @@ const Topography = ({
   intro = true,
   lightMode = false,
   dpr,
+  maxFps = 60,
+  paused = false,
   className = '',
   style
 }: TopographyProps) => {
@@ -838,7 +842,9 @@ const Topography = ({
     glitch: clamp(glitch, 0, 1),
     intro,
     lightMode,
-    dpr
+    dpr,
+    maxFps: clamp(maxFps, 10, 120),
+    paused
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -1414,9 +1420,16 @@ const Topography = ({
       wake();
     };
 
+    let hasDrawnOnce = false;
     const frame = (now: number) => {
       raf = 0;
       if (!visible || document.hidden) return;
+      const sf = settingsRef.current;
+      if (sf.paused && hasDrawnOnce) return;
+      if (hasDrawnOnce && sf.maxFps < 59 && last > 0 && now - last < 1000 / sf.maxFps - 1.5) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       if (!ready) {
         if (gl.isContextLost()) return;
         if (!linked()) {
@@ -1543,7 +1556,8 @@ const Topography = ({
         settling ||
         (state.presence > 0.001 && state.presence < 0.999);
       quiet = busy ? 0 : quiet + dt;
-      if (quiet < 0.5) raf = requestAnimationFrame(frame);
+      hasDrawnOnce = true;
+      if (quiet < 0.5 && !settingsRef.current.paused) raf = requestAnimationFrame(frame);
     };
 
     function wake() {

@@ -16,6 +16,7 @@ import {
   type InstalledWidgetRecord,
   type LegacyTabState,
   type LayoutSettings,
+  type PerformanceMode,
   type SearchProviderId,
   type ShortcutPage,
   type TabState,
@@ -37,6 +38,7 @@ type TabStoreState = TabState & {
   setLayout: <K extends keyof LayoutSettings>(key: K, value: LayoutSettings[K]) => void;
   setSearchProvider: (providerId: SearchProviderId) => void;
   setTheme: (themeId: ThemeId) => void;
+  setPerformanceMode: (mode: PerformanceMode) => void;
   setWallpaper: (wallpaper: TabState["wallpaper"]) => void;
   setWidgetOpacity: (opacity: number) => void;
   addWidgetRepo: (repo: WidgetRepoRecord) => void;
@@ -97,6 +99,34 @@ export const useTabStore = create<TabStoreState>()(
       setTheme: (themeId) =>
         set((draft) => {
           draft.themeId = themeId;
+        }),
+      setPerformanceMode: (mode) =>
+        set((draft) => {
+          draft.performanceMode = mode;
+
+          // Apply matching preset defaults to live wallpaper & installed widgets immediately.
+          // Users can still override individual controls afterward (same pattern as global opacity/color).
+          if (draft.wallpaper.type === "live") {
+            const presetQuality = mode === "saver" ? "low" : mode === "quality" ? "high" : "medium";
+            const presetFps: 30 | 60 = mode === "saver" ? 30 : 60;
+            draft.wallpaper.liveConfig = {
+              ...draft.wallpaper.liveConfig,
+              quality: presetQuality,
+              maxFps: presetFps,
+              pauseWhenInactive: true
+            };
+          }
+
+          const devPulse = draft.canvas.widgets.devPulse;
+          if (devPulse?.settings) {
+            devPulse.settings.snakeFps = mode === "saver" ? "15" : mode === "quality" ? "30" : "auto";
+          }
+
+          const weather = draft.canvas.widgets.weather;
+          if (weather?.settings) {
+            weather.settings.useAnimatedIcons = mode !== "saver";
+            weather.settings.enableGlassBlur = mode !== "saver";
+          }
         }),
       setWallpaper: (wallpaper) =>
         set((draft) => {
@@ -372,6 +402,7 @@ function stripActions(state: TabStoreState): TabState {
     widgetOpacity: state.widgetOpacity,
     widgetColor: state.widgetColor,
     dynamicWidgetColor: state.dynamicWidgetColor,
+    performanceMode: state.performanceMode,
     tiles: state.tiles,
     pages: state.pages,
     widgetRepos: state.widgetRepos,

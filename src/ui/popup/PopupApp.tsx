@@ -39,6 +39,7 @@ export function PopupApp() {
         widgetOpacity: state.widgetOpacity,
         widgetColor: state.widgetColor,
         dynamicWidgetColor: state.dynamicWidgetColor,
+        performanceMode: state.performanceMode,
         widgetRepos: state.widgetRepos,
         installedWidgets: state.installedWidgets
       })

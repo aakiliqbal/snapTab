@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
-import { type LiveWallpaperConfig, type TabState } from "../../domain/tabState";
+import { type LiveWallpaperConfig, type PerformanceMode, type TabState } from "../../domain/tabState";
 import type { CanvasState, ShortcutPageAnimation } from "../../domain/canvas";
 import type { ThemeId } from "../../domain/themes";
 import type { LiveBackgroundId } from "../wallpaper/liveBackgrounds";
@@ -9,6 +9,7 @@ import type { DynamicWallpaperPalette } from "../wallpaper/wallpaperPalette";
 import { useDialogFocus } from "../modals/useDialogFocus";
 import { BackupSettingsSection } from "./BackupSettingsSection";
 import { CanvasPagesSettingsSection } from "./CanvasPagesSettingsSection";
+import { PerformanceSettingsSection } from "./PerformanceSettingsSection";
 import { ThemeSettingsSection } from "./ThemeSettingsSection";
 import { WallpaperSettingsSection } from "./WallpaperSettingsSection";
 import { WidgetSettingsSection } from "./WidgetSettingsSection";
@@ -18,6 +19,7 @@ const settingsSections = [
   { id: "settings-section-pages", label: "Pages" },
   { id: "settings-section-theme", label: "Theme" },
   { id: "settings-section-widgets", label: "Widgets" },
+  { id: "settings-section-performance", label: "Performance" },
   { id: "settings-section-backup", label: "Backup" }
 ] as const;
 
@@ -26,6 +28,7 @@ type SettingsDrawerProps = {
   backupMessage: string | null;
   canvas: CanvasState;
   changeTheme: (themeId: ThemeId) => void;
+  changePerformanceMode: (mode: PerformanceMode) => void;
   changeWallpaperSetting: (key: "dim" | "blur", value: number) => void;
   changeWidgetOpacity: (value: number) => void;
   changeWidgetColor: (color: string) => void;
@@ -47,6 +50,7 @@ type SettingsDrawerProps = {
   setWallpaperFromUrl: (url: string) => void;
   updateLiveWallpaperConfig: (patch: Partial<LiveWallpaperConfig>) => void;
   activeThemeId: ThemeId;
+  performanceMode: PerformanceMode;
   wallpaper: TabState["wallpaper"];
   uploadWallpaper: (file: File | null) => void;
   wallpaperMessage: string | null;
@@ -59,6 +63,7 @@ export function SettingsDrawer({
   backupMessage,
   canvas,
   changeTheme,
+  changePerformanceMode,
   changeWallpaperSetting,
   changeWidgetOpacity,
   changeWidgetColor,
@@ -80,6 +85,7 @@ export function SettingsDrawer({
   setWallpaperFromUrl,
   updateLiveWallpaperConfig,
   activeThemeId,
+  performanceMode,
   wallpaper,
   uploadWallpaper,
   wallpaperMessage,
@@ -146,6 +152,7 @@ export function SettingsDrawer({
           <section className="settings-drawer-section">
             <WallpaperSettingsSection
               changeWallpaperSetting={changeWallpaperSetting}
+              performanceMode={performanceMode}
               resetWallpaper={resetWallpaper}
               setLiveWallpaper={setLiveWallpaper}
               setWallpaperFromUrl={setWallpaperFromUrl}
@@ -174,6 +181,10 @@ export function SettingsDrawer({
               toggleDynamicWidgetColor={toggleDynamicWidgetColor}
               widgetColor={widgetColor}
               widgetOpacity={widgetOpacity}
+            />
+            <PerformanceSettingsSection
+              changePerformanceMode={changePerformanceMode}
+              performanceMode={performanceMode}
             />
             <BackupSettingsSection backupMessage={backupMessage} exportBackup={exportBackup} importBackup={importBackup} />
           </section>

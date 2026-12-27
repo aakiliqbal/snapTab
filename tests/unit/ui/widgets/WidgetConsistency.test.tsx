@@ -92,6 +92,8 @@ describe("UI consistency and navigation additions", () => {
       <SettingsDrawer
         activeCanvasPageId="canvas-page-1"
         activeThemeId="dark"
+        changePerformanceMode={vi.fn()}
+        performanceMode="balanced"
         backupMessage={null}
         canvas={defaultTabState.canvas}
         changeTheme={vi.fn()}
@@ -123,7 +125,7 @@ describe("UI consistency and navigation additions", () => {
     );
 
     const navButtons = Array.from(host.querySelectorAll<HTMLButtonElement>(".settings-drawer-nav button")).map((button) => button.textContent);
-    expect(navButtons).toEqual(["Wallpaper", "Pages", "Theme", "Widgets", "Backup"]);
+    expect(navButtons).toEqual(["Wallpaper", "Pages", "Theme", "Widgets", "Performance", "Backup"]);
     expect(host.querySelector("#settings-section-backup")).not.toBeNull();
 
     const closeButton = host.querySelector<HTMLButtonElement>('button[aria-label="Close settings"]');

@@ -33,6 +33,7 @@ export interface GradientWavesProps {
   swellOnClick?: boolean;
   paused?: boolean;
   dpr?: number;
+  maxFps?: number;
   className?: string;
   style?: CSSProperties;
 }
@@ -316,6 +317,7 @@ export default function GradientWaves({
   swellOnClick = true,
   paused = false,
   dpr = 2,
+  maxFps = 60,
   className = '',
   style
 }: GradientWavesProps) {
@@ -354,7 +356,8 @@ export default function GradientWaves({
     mouseStrength: clamp(mouseStrength, 0, 1),
     swellOnClick,
     paused,
-    dpr: Math.max(0.5, dpr)
+    dpr: Math.max(0.5, dpr),
+    maxFps: Math.min(120, Math.max(10, maxFps))
   };
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -560,6 +563,10 @@ export default function GradientWaves({
       state.raf = 0;
       if (!state.visible || document.hidden) return;
       const s = settingsRef.current;
+      if (s.maxFps < 59 && state.last > 0 && now - state.last < 1000 / s.maxFps - 1.5) {
+        if (!s.paused) state.raf = requestAnimationFrame(tick);
+        return;
+      }
       const dt = state.last ? Math.min((now - state.last) / 1000, 0.1) : 0;
       state.last = now;
       const reduced = prefersReduced();

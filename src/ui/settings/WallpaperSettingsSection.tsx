@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import type { LiveWallpaperConfig, TabState } from "../../domain/tabState";
+import type { LiveWallpaperConfig, LiveWallpaperQuality, PerformanceMode, TabState } from "../../domain/tabState";
 import { useWallpaperSource } from "../media";
 import {
   LIVE_BACKGROUNDS,
@@ -12,6 +12,7 @@ type SourceTab = "live" | "upload" | "url";
 
 type WallpaperSettingsSectionProps = {
   changeWallpaperSetting: (key: "dim" | "blur", value: number) => void;
+  performanceMode: PerformanceMode;
   resetWallpaper: () => void;
   setLiveWallpaper: (id: LiveBackgroundId) => void;
   setWallpaperFromUrl: (url: string) => void;
@@ -23,6 +24,7 @@ type WallpaperSettingsSectionProps = {
 
 export function WallpaperSettingsSection({
   changeWallpaperSetting,
+  performanceMode,
   resetWallpaper,
   setLiveWallpaper,
   setWallpaperFromUrl,
@@ -48,6 +50,16 @@ export function WallpaperSettingsSection({
     : null;
   const speedMultiplier = wallpaper.liveConfig?.speed ?? 1;
   const mouseEnabled = wallpaper.liveConfig?.mouseInteraction !== false;
+  const liveQuality: LiveWallpaperQuality =
+    wallpaper.liveConfig?.quality && wallpaper.liveConfig.quality !== "auto"
+      ? wallpaper.liveConfig.quality
+      : performanceMode === "saver"
+        ? "low"
+        : performanceMode === "quality"
+          ? "high"
+          : "medium";
+  const effectiveMaxFps: 30 | 60 = wallpaper.liveConfig?.maxFps ?? (performanceMode === "saver" ? 30 : 60);
+  const pauseWhenInactive = wallpaper.liveConfig?.pauseWhenInactive !== false;
 
   function applyUrl(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -181,6 +193,42 @@ export function WallpaperSettingsSection({
                   <input
                     checked={mouseEnabled}
                     onChange={(event) => updateLiveWallpaperConfig({ mouseInteraction: event.target.checked })}
+                    type="checkbox"
+                  />
+                </label>
+              </div>
+
+              <div className="live-power-controls">
+                <label className="live-power-select">
+                  <span>Render quality</span>
+                  <select
+                    onChange={(event) =>
+                      updateLiveWallpaperConfig({ quality: event.target.value as LiveWallpaperQuality })
+                    }
+                    value={liveQuality}
+                  >
+                    <option value="low">Low (best battery)</option>
+                    <option value="medium">Medium (balanced)</option>
+                    <option value="high">High (Retina)</option>
+                  </select>
+                </label>
+                <label className="live-power-select">
+                  <span>Frame rate</span>
+                  <select
+                    onChange={(event) =>
+                      updateLiveWallpaperConfig({ maxFps: Number(event.target.value) as 30 | 60 })
+                    }
+                    value={effectiveMaxFps}
+                  >
+                    <option value={30}>30 FPS (saver)</option>
+                    <option value={60}>60 FPS (smooth)</option>
+                  </select>
+                </label>
+                <label className="live-mouse-toggle live-pause-toggle">
+                  <span>Pause when unfocused</span>
+                  <input
+                    checked={pauseWhenInactive}
+                    onChange={(event) => updateLiveWallpaperConfig({ pauseWhenInactive: event.target.checked })}
                     type="checkbox"
                   />
                 </label>

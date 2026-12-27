@@ -15,7 +15,10 @@ import {
   type SearchProviderId,
   type TabState
 } from "../../domain/tabState";
-import type { ThemeId } from "../../domain/themes";
+import {
+  getThemePreset,
+  type ThemeId
+} from "../../domain/themes";
 import { getLiveBackgroundMeta, type LiveBackgroundId } from "../wallpaper/liveBackgrounds";
 import {
   createShortcutFromDraft,
@@ -76,6 +79,7 @@ export function useNewTabController() {
         widgetOpacity: state.widgetOpacity,
         widgetColor: state.widgetColor,
         dynamicWidgetColor: state.dynamicWidgetColor,
+        performanceMode: state.performanceMode,
         widgetRepos: state.widgetRepos
       })
     )
@@ -85,6 +89,7 @@ export function useNewTabController() {
   const setLayout = useTabStore((state) => state.setLayout);
   const setSearchProvider = useTabStore((state) => state.setSearchProvider);
   const setTheme = useTabStore((state) => state.setTheme);
+  const setPerformanceMode = useTabStore((state) => state.setPerformanceMode);
   const setWallpaper = useTabStore((state) => state.setWallpaper);
   const installWidgetInStore = useTabStore((state) => state.installWidget);
   const uninstallWidgetInStore = useTabStore((state) => state.uninstallWidget);
@@ -477,6 +482,10 @@ export function useNewTabController() {
 
   function changeTheme(themeId: ThemeId) {
     setTheme(themeId);
+  }
+
+  function changePerformanceMode(mode: TabState["performanceMode"]) {
+    setPerformanceMode(mode);
   }
 
   function renameFolder(folderId: string, title: string) {
@@ -953,6 +962,7 @@ export function useNewTabController() {
     changeSearchWidgetSetting,
     changeShortcutGridWidgetSetting,
     changeTheme,
+    changePerformanceMode,
     changeWallpaperSetting,
     changeWidgetOpacity,
     changeWidgetColor,
