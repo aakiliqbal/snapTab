@@ -303,7 +303,7 @@ export function CanvasWidgetHost({
       const target = event.target as HTMLElement | null;
       if (
         target?.closest(
-          ".shortcut-grid-stage, .widget-context-menu, .settings-drawer, .store-drawer, .modal-backdrop, .folder-panel, input, textarea, select, iframe"
+          ".search-panel, .shortcut-grid-stage, .widget-context-menu, .settings-drawer, .store-drawer, .modal-backdrop, .folder-panel, input, textarea, select, iframe"
         )
       ) {
         return;

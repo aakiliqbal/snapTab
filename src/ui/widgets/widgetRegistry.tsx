@@ -37,7 +37,7 @@ export type WidgetCanvasMetrics = CanvasGrid & {
 };
 
 export type CanvasWidgetController = {
-  activeSearchProvider: (typeof searchProviders)[SearchProviderId];
+  activeSearchProvider: { label: string };
   activeShortcutPage: number;
   changeSearchProvider: (providerId: SearchProviderId) => void;
   changeSearchWidgetSetting: <K extends keyof SearchWidgetSettings>(key: K, value: SearchWidgetSettings[K]) => void;

@@ -209,8 +209,21 @@ export function useNewTabController() {
   }, []);
 
   const activeSearchProvider = useMemo(() => {
-    return searchProviders[tabState.canvas.widgets.search.settings.searchProvider];
-  }, [tabState.canvas.widgets.search.settings.searchProvider]);
+    const searchSettings = tabState.canvas.widgets.search.settings;
+    if (searchSettings.activeCustomEngineId) {
+      const custom = (searchSettings.customSearchEngines ?? []).find(
+        (engine) => engine.id === searchSettings.activeCustomEngineId
+      );
+      if (custom) {
+        return { label: custom.label };
+      }
+    }
+    return searchProviders[searchSettings.searchProvider];
+  }, [
+    tabState.canvas.widgets.search.settings.activeCustomEngineId,
+    tabState.canvas.widgets.search.settings.customSearchEngines,
+    tabState.canvas.widgets.search.settings.searchProvider
+  ]);
 
   const topLevelTiles = useMemo(() => resolveTopLevelTiles(tabState), [tabState.pages, tabState.tiles]);
   const hasOverlayOpen =

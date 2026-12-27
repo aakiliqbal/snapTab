@@ -9,6 +9,7 @@ import {
   type CanvasPage,
   type CanvasState,
   type CanvasWidgets,
+  type CustomSearchEngine,
   type SearchMode,
   type ShortcutPageAnimation,
   type WidgetInstance,
@@ -16,7 +17,7 @@ import {
   type WidgetVisualSettings
 } from "./canvas";
 
-export { DEFAULT_AI_AGENTS, type AiAgentConfig, type SearchMode };
+export { DEFAULT_AI_AGENTS, type AiAgentConfig, type CustomSearchEngine, type SearchMode };
 import { CORE_WIDGET_MANIFESTS } from "./coreWidgets";
 import { defaultThemeId, isThemeId, type ThemeId } from "./themes";
 import { DEFAULT_LIVE_BACKGROUND_ID, isLiveBackgroundId } from "../ui/wallpaper/liveBackgrounds";
@@ -229,6 +230,34 @@ export function buildSearchUrl(providerId: SearchProviderId, verticalId: SearchV
   const provider = searchProviders[providerId];
   const urlPrefix = provider.urls[verticalId] ?? provider.urls.web;
   return `${urlPrefix}${encodeURIComponent(query)}`;
+}
+
+export function buildCustomSearchUrl(engine: CustomSearchEngine, query: string): string {
+  const encoded = encodeURIComponent(query);
+  const template = engine.urlTemplate.trim();
+  const candidate = template.includes("{q}")
+    ? template.replaceAll("{q}", encoded)
+    : `${template}${encoded}`;
+  return isSafeHttpUrl(candidate) ? candidate : "https://www.google.com/search?q=" + encoded;
+}
+
+export function createCustomEngineId(label: string, existingIds: string[] = []): string {
+  const base =
+    label
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 24) || "engine";
+  const taken = new Set(existingIds);
+  if (!taken.has(base)) {
+    return base;
+  }
+  let index = 2;
+  while (taken.has(`${base}-${index}`)) {
+    index += 1;
+  }
+  return `${base}-${index}`;
 }
 
 export function buildAiAgentUrl(agent: AiAgentConfig, query: string): string {
@@ -1029,6 +1058,13 @@ function normalizeSearchWidget(
   }
 
   const settings = isRecord(value.settings) ? value.settings : {};
+  const customSearchEngines = normalizeCustomSearchEngines(settings.customSearchEngines);
+  const requestedCustomEngineId =
+    typeof settings.activeCustomEngineId === "string" ? settings.activeCustomEngineId : null;
+  const activeCustomEngineId =
+    requestedCustomEngineId && customSearchEngines.some((engine) => engine.id === requestedCustomEngineId)
+      ? requestedCustomEngineId
+      : null;
   const aiAgents = normalizeAiAgents(settings.aiAgents, fallback.settings.aiAgents);
   const requestedAgentId = typeof settings.activeAiAgentId === "string" ? settings.activeAiAgentId : fallback.settings.activeAiAgentId;
   const activeAiAgentId = aiAgents.some((agent) => agent.id === requestedAgentId)
@@ -1045,6 +1081,12 @@ function normalizeSearchWidget(
     settings: {
       ...fallback.settings,
       searchProvider: isSearchProviderId(settings.searchProvider) ? settings.searchProvider : fallbackSearchProvider,
+      activeCustomEngineId,
+      customSearchEngines,
+      enableAutocomplete:
+        typeof settings.enableAutocomplete === "boolean"
+          ? settings.enableAutocomplete
+          : fallback.settings.enableAutocomplete,
       searchVertical: isSearchVerticalId(settings.searchVertical) ? settings.searchVertical : fallback.settings.searchVertical,
       searchMode: isSearchMode(settings.searchMode) ? settings.searchMode : fallback.settings.searchMode,
       activeAiAgentId,
@@ -1398,6 +1440,34 @@ function isValidFallbackIcon(value: unknown): value is Folder["icon"] {
 
 function isSearchMode(value: unknown): value is SearchMode {
   return value === "web" || value === "ai";
+}
+
+function normalizeCustomSearchEngines(value: unknown): CustomSearchEngine[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const normalized: CustomSearchEngine[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const label = typeof item.label === "string" ? item.label.trim().slice(0, 40) : "";
+    const urlTemplate = typeof item.urlTemplate === "string" ? item.urlTemplate.trim() : "";
+    if (!id || !label || !urlTemplate || seen.has(id)) {
+      continue;
+    }
+    const testUrl = urlTemplate.includes("{q}") ? urlTemplate.replaceAll("{q}", "test") : urlTemplate;
+    if (!isSafeHttpUrl(testUrl)) {
+      continue;
+    }
+    seen.add(id);
+    normalized.push({ id, label, urlTemplate });
+  }
+
+  return normalized;
 }
 
 function normalizeAiAgents(value: unknown, fallback: AiAgentConfig[]): AiAgentConfig[] {

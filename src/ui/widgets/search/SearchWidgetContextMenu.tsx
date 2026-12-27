@@ -3,9 +3,14 @@ import { ClipboardCopy, Globe, Plus, Sparkles, Trash2 } from "lucide-react";
 import {
   DEFAULT_AI_AGENTS,
   createAiAgentId,
+  createCustomEngineId,
   searchProviders,
   type SearchProviderId
 } from "../../../domain/tabState";
+import {
+  hasGoogleSuggestPermission,
+  requestGoogleSuggestPermission
+} from "../../../infrastructure/searchSuggestions";
 import { isSafeHttpUrl } from "../../../domain/widgetContract";
 import type { SearchWidgetSettings, WidgetState } from "../../../domain/canvas";
 import { RangeRow } from "../WidgetContextMenuControls";
@@ -25,9 +30,71 @@ export function SearchWidgetContextMenu({
   const [agentUrl, setAgentUrl] = useState("");
   const [copyPrompt, setCopyPrompt] = useState(false);
   const [agentError, setAgentError] = useState<string | null>(null);
+  const [engineName, setEngineName] = useState("");
+  const [engineUrl, setEngineUrl] = useState("");
+  const [engineError, setEngineError] = useState<string | null>(null);
+  const [autocompleteNote, setAutocompleteNote] = useState<string | null>(null);
 
   const searchMode = searchWidget.settings.searchMode === "ai" ? "ai" : "web";
+  const customEngines = searchWidget.settings.customSearchEngines ?? [];
+  const activeCustomEngineId = searchWidget.settings.activeCustomEngineId;
   const aiAgents = searchWidget.settings.aiAgents?.length ? searchWidget.settings.aiAgents : [...DEFAULT_AI_AGENTS];
+
+  function addCustomEngine(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    const label = engineName.trim();
+    const urlTemplate = engineUrl.trim();
+    if (!label) {
+      setEngineError("Enter a search engine name.");
+      return;
+    }
+    const testUrl = urlTemplate.includes("{q}") ? urlTemplate.replaceAll("{q}", "test") : urlTemplate;
+    if (!urlTemplate || !isSafeHttpUrl(testUrl)) {
+      setEngineError("Enter a valid http(s) URL (use {q} for the query).");
+      return;
+    }
+    const nextEngine = {
+      id: createCustomEngineId(label, customEngines.map((e) => e.id)),
+      label: label.slice(0, 40),
+      urlTemplate
+    };
+    const nextEngines = [...customEngines, nextEngine];
+    changeSearchWidgetSetting("customSearchEngines", nextEngines);
+    changeSearchWidgetSetting("activeCustomEngineId", nextEngine.id);
+    setEngineName("");
+    setEngineUrl("");
+    setEngineError(null);
+  }
+
+  function removeCustomEngine(engineId: string) {
+    const nextEngines = customEngines.filter((engine) => engine.id !== engineId);
+    changeSearchWidgetSetting("customSearchEngines", nextEngines);
+    if (activeCustomEngineId === engineId) {
+      changeSearchWidgetSetting("activeCustomEngineId", null);
+    }
+  }
+
+  async function toggleAutocomplete(enabled: boolean) {
+    setAutocompleteNote(null);
+    if (!enabled) {
+      changeSearchWidgetSetting("enableAutocomplete", false);
+      return;
+    }
+
+    const alreadyAllowed = await hasGoogleSuggestPermission();
+    if (alreadyAllowed) {
+      changeSearchWidgetSetting("enableAutocomplete", true);
+      return;
+    }
+
+    const granted = await requestGoogleSuggestPermission();
+    if (granted) {
+      changeSearchWidgetSetting("enableAutocomplete", true);
+    } else {
+      changeSearchWidgetSetting("enableAutocomplete", false);
+      setAutocompleteNote("Permission denied for suggestqueries.google.com.");
+    }
+  }
 
   function addAiAgent(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
@@ -113,16 +180,94 @@ export function SearchWidgetContextMenu({
       <label>
         <span>Search engine</span>
         <select
-          value={searchWidget.settings.searchProvider}
-          onChange={(event) => changeSearchWidgetSetting("searchProvider", event.target.value as SearchProviderId)}
+          value={
+            activeCustomEngineId && customEngines.some((e) => e.id === activeCustomEngineId)
+              ? `custom:${activeCustomEngineId}`
+              : `builtin:${searchWidget.settings.searchProvider}`
+          }
+          onChange={(event) => {
+            const value = event.target.value;
+            if (value.startsWith("custom:")) {
+              changeSearchWidgetSetting("activeCustomEngineId", value.slice("custom:".length));
+            } else if (value.startsWith("builtin:")) {
+              changeSearchWidgetSetting("searchProvider", value.slice("builtin:".length) as SearchProviderId);
+              changeSearchWidgetSetting("activeCustomEngineId", null);
+            }
+          }}
         >
-          {Object.entries(searchProviders).map(([id, provider]) => (
-            <option key={id} value={id}>
-              {provider.label}
-            </option>
-          ))}
+          <optgroup label="Built-in">
+            {Object.entries(searchProviders).map(([id, provider]) => (
+              <option key={id} value={`builtin:${id}`}>
+                {provider.label}
+              </option>
+            ))}
+          </optgroup>
+          {customEngines.length > 0 ? (
+            <optgroup label="Custom">
+              {customEngines.map((engine) => (
+                <option key={engine.id} value={`custom:${engine.id}`}>
+                  {engine.label}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </select>
       </label>
+
+      <label className="context-toggle-row">
+        <span>Predictive autocomplete (Google)</span>
+        <input
+          checked={Boolean(searchWidget.settings.enableAutocomplete)}
+          onChange={(event) => void toggleAutocomplete(event.target.checked)}
+          type="checkbox"
+        />
+      </label>
+      {autocompleteNote ? <p className="search-ai-error">{autocompleteNote}</p> : null}
+
+      <div className="search-ai-manager">
+        <span className="search-ai-manager-title">Custom search engines</span>
+        {customEngines.length > 0 ? (
+          <ul className="search-ai-agent-list">
+            {customEngines.map((engine) => (
+              <li key={engine.id}>
+                <div className="search-ai-agent-meta">
+                  <strong>{engine.label}</strong>
+                  <small>{engine.urlTemplate}</small>
+                </div>
+                <button
+                  aria-label={`Remove ${engine.label}`}
+                  className="search-ai-remove-btn"
+                  onClick={() => removeCustomEngine(engine.id)}
+                  title={`Remove ${engine.label}`}
+                  type="button"
+                >
+                  <Trash2 size={13} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <form className="search-ai-add-form" onSubmit={addCustomEngine}>
+          <input
+            aria-label="Custom search engine name"
+            onChange={(event) => setEngineName(event.target.value)}
+            placeholder="Name (e.g. Brave Search)"
+            value={engineName}
+          />
+          <input
+            aria-label="Custom search engine URL template"
+            onChange={(event) => setEngineUrl(event.target.value)}
+            placeholder="https://search.brave.com/search?q={q}"
+            value={engineUrl}
+          />
+          {engineError ? <p className="search-ai-error">{engineError}</p> : null}
+          <button className="search-ai-add-btn" type="submit">
+            <Plus size={13} aria-hidden="true" />
+            <span>Add search engine</span>
+          </button>
+        </form>
+      </div>
 
       <label>
         <span>Default AI agent</span>

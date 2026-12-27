@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent
+} from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, ChevronDown, Globe, Sparkles } from "lucide-react";
@@ -6,14 +14,21 @@ import { brandIcons, type BrandIcon } from "../../../domain/brandIcons";
 import {
   DEFAULT_AI_AGENTS,
   buildAiAgentUrl,
+  buildCustomSearchUrl,
   buildSearchUrl,
   searchProviders,
   searchVerticals,
   type AiAgentConfig,
+  type CustomSearchEngine,
   type SearchMode,
   type SearchProviderId,
   type SearchVerticalId
 } from "../../../domain/tabState";
+import {
+  fetchGoogleSuggestions,
+  findPrefixCompletion,
+  hasGoogleSuggestPermission
+} from "../../../infrastructure/searchSuggestions";
 import type { SearchWidgetSettings } from "../../../domain/canvas";
 
 type SearchWidgetProps = {
@@ -46,13 +61,18 @@ export function SearchWidget({
   settings
 }: SearchWidgetProps) {
   const reducedMotion = Boolean(useReducedMotion());
+  const panelRef = useRef<HTMLElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const [flipDirection, setFlipDirection] = useState<1 | -1>(1);
   const [copyToast, setCopyToast] = useState<string | null>(null);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [ghostSuffix, setGhostSuffix] = useState<string | null>(null);
+  const dismissedForQueryRef = useRef<string | null>(null);
   const navTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -64,8 +84,15 @@ export function SearchWidget({
   }, []);
 
   const searchMode: SearchMode = settings.searchMode === "ai" ? "ai" : "web";
+  const customEngines = settings.customSearchEngines ?? [];
+  const activeCustomEngine = settings.activeCustomEngineId
+    ? (customEngines.find((engine) => engine.id === settings.activeCustomEngineId) ?? null)
+    : null;
   const aiAgents = settings.aiAgents?.length ? settings.aiAgents : [...DEFAULT_AI_AGENTS];
   const activeAgent = aiAgents.find((agent) => agent.id === settings.activeAiAgentId) ?? aiAgents[0];
+  const isGoogleAutocompleteActive = Boolean(
+    settings.enableAutocomplete && searchMode === "web" && !activeCustomEngine && settings.searchProvider === "google"
+  );
   const searchModeRef = useRef(searchMode);
   searchModeRef.current = searchMode;
   const setModeRef = useRef<(nextMode: SearchMode, direction: 1 | -1) => void>(() => {});
@@ -124,64 +151,135 @@ export function SearchWidget({
   }
   setModeRef.current = setMode;
 
+  // Directional wheel + touch swipe across the whole search panel to switch Search ⇄ AI
   useEffect(() => {
-    const form = formRef.current;
-    if (!form) return;
+    const panel = panelRef.current;
+    if (!panel) return;
 
-    let lastEventTime = 0;
-    let lastAbsDelta = 0;
-    let tailMinAbsDelta = 0;
-    let lastSign = 0;
-    let committed = false;
+    let accumulatedY = 0;
+    let lastWheelTime = 0;
+    let lastWheelSign = 0;
+    let lastCommitTime = 0;
+
+    function commitMode(targetMode: SearchMode, direction: 1 | -1) {
+      lastCommitTime = performance.now();
+      accumulatedY = 0;
+      if (searchModeRef.current !== targetMode) {
+        setModeRef.current(targetMode, direction);
+      }
+    }
 
     function handleWheel(event: globalThis.WheelEvent) {
-      const absDelta = Math.abs(event.deltaY);
-      if (absDelta < 1 || absDelta <= Math.abs(event.deltaX)) {
+      if (event.ctrlKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".search-provider-popover")) return;
+
+      const absY = Math.abs(event.deltaY);
+      const absX = Math.abs(event.deltaX);
+      if (absY < 0.5 || absY <= absX) {
         return;
       }
+
       event.preventDefault();
       event.stopPropagation();
 
       const now = performance.now();
-      const gap = now - lastEventTime;
       const sign = event.deltaY > 0 ? 1 : -1;
 
-      const isPause = lastEventTime === 0 || gap > 140;
-      const isStrongReversal = committed && sign !== lastSign && absDelta >= 10;
-      const isNewFlickSpike =
-        committed &&
-        sign === lastSign &&
-        absDelta >= 22 &&
-        absDelta > tailMinAbsDelta * 2.6 &&
-        absDelta > lastAbsDelta + 8;
-
-      const isNewGesture = isPause || isStrongReversal || isNewFlickSpike;
-
-      lastEventTime = now;
-      lastAbsDelta = absDelta;
-
-      if (!isNewGesture && committed) {
-        if (sign === lastSign && absDelta < tailMinAbsDelta) {
-          tailMinAbsDelta = absDelta;
-        }
+      if (now - lastCommitTime < 280) {
         return;
       }
 
-      lastSign = sign;
-
-      if (absDelta < 14) {
-        return;
+      if (now - lastWheelTime > 160 || sign !== lastWheelSign) {
+        accumulatedY = 0;
       }
 
-      committed = true;
-      tailMinAbsDelta = absDelta;
-      const direction: 1 | -1 = sign > 0 ? 1 : -1;
-      setModeRef.current(searchModeRef.current === "web" ? "ai" : "web", direction);
+      lastWheelTime = now;
+      lastWheelSign = sign;
+      accumulatedY += event.deltaY;
+
+      if (Math.abs(accumulatedY) >= 22) {
+        // Scroll down (deltaY > 0) → AI; Scroll up (deltaY < 0) → Web Search
+        commitMode(sign > 0 ? "ai" : "web", sign > 0 ? 1 : -1);
+      }
     }
 
-    form.addEventListener("wheel", handleWheel, { passive: false });
-    return () => form.removeEventListener("wheel", handleWheel);
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let trackingTouch = false;
+
+    function handlePointerDown(event: PointerEvent) {
+      if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".search-provider-popover")) return;
+      touchStartX = event.clientX;
+      touchStartY = event.clientY;
+      trackingTouch = true;
+    }
+
+    function handlePointerUp(event: PointerEvent) {
+      if (!trackingTouch) return;
+      trackingTouch = false;
+      const dx = event.clientX - touchStartX;
+      const dy = event.clientY - touchStartY;
+      if (Math.abs(dy) >= 28 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+        // Swipe down → AI; Swipe up → Web Search
+        commitMode(dy > 0 ? "ai" : "web", dy > 0 ? 1 : -1);
+      }
+    }
+
+    function handlePointerCancel() {
+      trackingTouch = false;
+    }
+
+    panel.addEventListener("wheel", handleWheel, { passive: false });
+    panel.addEventListener("pointerdown", handlePointerDown);
+    panel.addEventListener("pointerup", handlePointerUp);
+    panel.addEventListener("pointercancel", handlePointerCancel);
+    return () => {
+      panel.removeEventListener("wheel", handleWheel);
+      panel.removeEventListener("pointerdown", handlePointerDown);
+      panel.removeEventListener("pointerup", handlePointerUp);
+      panel.removeEventListener("pointercancel", handlePointerCancel);
+    };
   }, []);
+
+  // Inline predictive ghost-text autocomplete for Google web search
+  useEffect(() => {
+    if (!isGoogleAutocompleteActive || !inputFocused || !query || query.trim().length < 1) {
+      setGhostSuffix(null);
+      return;
+    }
+    if (dismissedForQueryRef.current === query) {
+      setGhostSuffix(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const allowed = await hasGoogleSuggestPermission();
+      if (!allowed || controller.signal.aborted) {
+        setGhostSuffix(null);
+        return;
+      }
+
+      try {
+        const suggestions = await fetchGoogleSuggestions(query, controller.signal);
+        if (controller.signal.aborted) return;
+        const suffix = findPrefixCompletion(query, suggestions);
+        setGhostSuffix(suffix);
+      } catch {
+        if (!controller.signal.aborted) {
+          setGhostSuffix(null);
+        }
+      }
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [inputFocused, isGoogleAutocompleteActive, query]);
 
   async function copyPromptText(text: string): Promise<boolean> {
     if (navigator.clipboard?.writeText) {
@@ -237,7 +335,42 @@ export function SearchWidget({
       return;
     }
 
+    if (activeCustomEngine) {
+      window.location.href = buildCustomSearchUrl(activeCustomEngine, trimmedQuery);
+      return;
+    }
+
     window.location.href = buildSearchUrl(settings.searchProvider, settings.searchVertical, trimmedQuery);
+  }
+
+  function handleInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (!ghostSuffix) return;
+
+    if (event.key === "Tab") {
+      event.preventDefault();
+      dismissedForQueryRef.current = null;
+      setQuery(query + ghostSuffix);
+      setGhostSuffix(null);
+      return;
+    }
+
+    if (
+      event.key === "ArrowRight" &&
+      inputRef.current &&
+      inputRef.current.selectionStart === query.length &&
+      inputRef.current.selectionEnd === query.length
+    ) {
+      event.preventDefault();
+      dismissedForQueryRef.current = null;
+      setQuery(query + ghostSuffix);
+      setGhostSuffix(null);
+      return;
+    }
+
+    if (event.key === "Escape") {
+      dismissedForQueryRef.current = query;
+      setGhostSuffix(null);
+    }
   }
 
   function selectVertical(event: MouseEvent<HTMLButtonElement>) {
@@ -251,8 +384,8 @@ export function SearchWidget({
   const transition = reducedMotion ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const };
 
   return (
-    <section className={`search-panel${searchMode === "ai" ? " is-ai-mode" : ""}`}>
-      {settings.showProviderTabs ? (
+    <section className={`search-panel${searchMode === "ai" ? " is-ai-mode" : ""}`} ref={panelRef}>
+      {settings.showProviderTabs && (searchMode === "ai" || !activeCustomEngine) ? (
         <AnimatePresence initial={false} mode="wait">
           {searchMode === "ai" ? (
             <motion.div
@@ -311,7 +444,7 @@ export function SearchWidget({
         className={`search-box${searchMode === "ai" ? " is-ai-mode" : ""}`}
         onSubmit={submitSearch}
         ref={formRef}
-        title="Scroll up/down to switch between Web Search and AI"
+        title="Scroll or swipe down for AI · up for Search"
       >
         {settings.showSearchMark ? (
           <button
@@ -333,11 +466,19 @@ export function SearchWidget({
                 className="search-mark-inner"
                 exit={{ opacity: 0, y: flipDirection * -10, scale: 0.78 }}
                 initial={{ opacity: 0, y: flipDirection * 10, scale: 0.78 }}
-                key={searchMode === "ai" ? `ai-${activeAgent?.id}` : `web-${settings.searchProvider}`}
+                key={
+                  searchMode === "ai"
+                    ? `ai-${activeAgent?.id}`
+                    : activeCustomEngine
+                      ? `custom-${activeCustomEngine.id}`
+                      : `web-${settings.searchProvider}`
+                }
                 transition={transition}
               >
                 {searchMode === "ai" && activeAgent ? (
                   <AiAgentGlyph agent={activeAgent} />
+                ) : activeCustomEngine ? (
+                  <CustomEngineGlyph engine={activeCustomEngine} />
                 ) : (
                   <ProviderBrandGlyph providerId={settings.searchProvider} />
                 )}
@@ -366,16 +507,53 @@ export function SearchWidget({
               </AnimatePresence>
             </div>
           ) : null}
+          {ghostSuffix ? (
+            <div className="search-ghost-overlay" aria-hidden="true">
+              <span className="search-ghost-prefix">{query}</span>
+              <span className="search-ghost-suffix">{ghostSuffix}</span>
+            </div>
+          ) : null}
           <input
             aria-label={
               searchMode === "ai" && activeAgent
                 ? `Ask ${activeAgent.label}`
-                : `Search ${searchVerticals[settings.searchVertical].label} with ${activeProvider.label}`
+                : activeCustomEngine
+                  ? `Search with ${activeCustomEngine.label}`
+                  : `Search ${searchVerticals[settings.searchVertical].label} with ${activeProvider.label}`
             }
-            onChange={(event) => setQuery(event.target.value)}
+            autoComplete={isGoogleAutocompleteActive ? "off" : undefined}
+            autoCorrect={isGoogleAutocompleteActive ? "off" : undefined}
+            onBlur={() => {
+              setInputFocused(false);
+              setGhostSuffix(null);
+            }}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              if (dismissedForQueryRef.current !== null && dismissedForQueryRef.current !== nextValue) {
+                dismissedForQueryRef.current = null;
+              }
+              setGhostSuffix((current) => {
+                if (!current) return null;
+                if (nextValue.length > query.length && (query + current).toLowerCase().startsWith(nextValue.toLowerCase())) {
+                  return (query + current).slice(nextValue.length);
+                }
+                return null;
+              });
+              setQuery(nextValue);
+            }}
+            onFocus={() => setInputFocused(true)}
+            onKeyDown={handleInputKeyDown}
+            ref={inputRef}
+            spellCheck={isGoogleAutocompleteActive ? false : undefined}
             value={query}
           />
         </div>
+
+        {ghostSuffix ? (
+          <kbd className="search-ghost-kbd" aria-hidden="true" title="Press Tab or Right Arrow to complete">
+            Tab
+          </kbd>
+        ) : null}
       </form>
 
       {copyToast
@@ -418,9 +596,10 @@ export function SearchWidget({
               </div>
 
               <div className="search-provider-list">
-                {searchMode === "web"
-                  ? (Object.entries(searchProviders) as Array<[SearchProviderId, { label: string }]>).map(([id, provider]) => {
-                      const active = id === settings.searchProvider;
+                {searchMode === "web" ? (
+                  <>
+                    {(Object.entries(searchProviders) as Array<[SearchProviderId, { label: string }]>).map(([id, provider]) => {
+                      const active = !activeCustomEngine && id === settings.searchProvider;
                       return (
                         <button
                           aria-checked={active}
@@ -428,6 +607,7 @@ export function SearchWidget({
                           key={id}
                           onClick={() => {
                             changeSearchWidgetSetting("searchProvider", id);
+                            changeSearchWidgetSetting("activeCustomEngineId", null);
                             setMenuOpen(false);
                           }}
                           role="menuitemradio"
@@ -440,32 +620,57 @@ export function SearchWidget({
                           {active ? <Check size={14} className="search-provider-check" aria-hidden="true" /> : null}
                         </button>
                       );
-                    })
-                  : aiAgents.map((agent) => {
-                      const active = agent.id === activeAgent?.id;
+                    })}
+                    {customEngines.map((engine) => {
+                      const active = activeCustomEngine?.id === engine.id;
                       return (
                         <button
                           aria-checked={active}
                           className={`search-provider-option${active ? " active" : ""}`}
-                          key={agent.id}
+                          key={`custom-${engine.id}`}
                           onClick={() => {
-                            changeSearchWidgetSetting("activeAiAgentId", agent.id);
+                            changeSearchWidgetSetting("activeCustomEngineId", engine.id);
                             setMenuOpen(false);
                           }}
                           role="menuitemradio"
                           type="button"
                         >
                           <span className="search-provider-option-icon">
-                            <AiAgentGlyph agent={agent} />
+                            <CustomEngineGlyph engine={engine} />
                           </span>
-                          <span className="search-provider-option-label">{agent.label}</span>
+                          <span className="search-provider-option-label">{engine.label}</span>
                           {active ? <Check size={14} className="search-provider-check" aria-hidden="true" /> : null}
                         </button>
                       );
                     })}
+                  </>
+                ) : (
+                  aiAgents.map((agent) => {
+                    const active = agent.id === activeAgent?.id;
+                    return (
+                      <button
+                        aria-checked={active}
+                        className={`search-provider-option${active ? " active" : ""}`}
+                        key={agent.id}
+                        onClick={() => {
+                          changeSearchWidgetSetting("activeAiAgentId", agent.id);
+                          setMenuOpen(false);
+                        }}
+                        role="menuitemradio"
+                        type="button"
+                      >
+                        <span className="search-provider-option-icon">
+                          <AiAgentGlyph agent={agent} />
+                        </span>
+                        <span className="search-provider-option-label">{agent.label}</span>
+                        {active ? <Check size={14} className="search-provider-check" aria-hidden="true" /> : null}
+                      </button>
+                    );
+                  })
+                )}
               </div>
 
-              <div className="search-provider-hint">Scroll on search bar to flip Search ⇄ AI</div>
+              <div className="search-provider-hint">Scroll/swipe down for AI · up for Search</div>
             </div>,
             document.body
           )
@@ -486,6 +691,19 @@ function ProviderBrandGlyph({ providerId }: { providerId: SearchProviderId }) {
   }
 
   return <img alt="" src={mark.src} />;
+}
+
+function CustomEngineGlyph({ engine }: { engine: CustomSearchEngine }) {
+  const [faviconFailed, setFaviconFailed] = useState(false);
+  const favicon = !faviconFailed ? getAgentFaviconUrl(engine.urlTemplate) : null;
+  if (favicon) {
+    return <img alt="" onError={() => setFaviconFailed(true)} src={favicon} />;
+  }
+  return (
+    <span className="search-agent-monogram" aria-hidden="true">
+      {engine.label.slice(0, 1).toUpperCase()}
+    </span>
+  );
 }
 
 function getAgentFaviconUrl(urlTemplate: string): string | null {

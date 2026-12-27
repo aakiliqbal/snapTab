@@ -53,8 +53,17 @@ export const DEFAULT_AI_AGENTS: readonly AiAgentConfig[] = [
   { id: "perplexity", label: "Perplexity", urlTemplate: "https://www.perplexity.ai/search?q={q}", builtIn: true }
 ];
 
+export type CustomSearchEngine = {
+  id: string;
+  label: string;
+  urlTemplate: string;
+};
+
 export type SearchWidgetSettings = {
   searchProvider: SearchProviderId;
+  activeCustomEngineId: string | null;
+  customSearchEngines: CustomSearchEngine[];
+  enableAutocomplete: boolean;
   searchVertical: SearchVerticalId;
   searchMode: SearchMode;
   activeAiAgentId: string;
@@ -171,6 +180,9 @@ export const defaultCanvasState: CanvasState = {
       placement: deriveDefaultWidgetPlacements(fallbackCanvasGrid).search,
       settings: {
         searchProvider: "google",
+        activeCustomEngineId: null,
+        customSearchEngines: [],
+        enableAutocomplete: false,
         searchVertical: "web",
         searchMode: "web",
         activeAiAgentId: "gemini",

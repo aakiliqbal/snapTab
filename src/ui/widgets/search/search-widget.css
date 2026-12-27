@@ -213,7 +213,46 @@
   outline: none;
   background: transparent;
   color: var(--search-box-text-color, #202124);
+  font: inherit;
   font-size: var(--search-box-font-size);
+  letter-spacing: inherit;
+  padding: 0;
+}
+
+.search-ghost-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre;
+  font: inherit;
+  font-size: var(--search-box-font-size);
+  letter-spacing: inherit;
+}
+
+.search-ghost-prefix {
+  color: transparent;
+}
+
+.search-ghost-suffix {
+  color: var(--search-box-placeholder-color, rgba(32, 33, 36, 0.5));
+}
+
+.search-ghost-kbd {
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, var(--search-box-text-color, #202124) 22%, transparent);
+  border-radius: 6px;
+  color: var(--search-box-placeholder-color, rgba(32, 33, 36, 0.6));
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  padding: 4px 6px;
+  pointer-events: none;
+  user-select: none;
 }
 
 /* Provider & AI dropdown portal */
