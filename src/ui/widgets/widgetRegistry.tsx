@@ -69,6 +69,7 @@ export type CanvasWidgetController = {
   shortcutAnimPreviewNonce?: number;
   previewCanvasPageAnimation?: () => void;
   previewShortcutPageAnimation?: () => void;
+  previewFolderAnimation?: () => boolean;
   setCanvasPageAnimation: (animation: ShortcutPageAnimation) => void;
   setCanvasHomePage: (pageId: string) => void;
   setCanvasShowPageDots: (show: boolean) => void;
@@ -171,6 +172,7 @@ const builtinDefinitions: Record<string, RegisteredWidgetDefinition> = {
         changeShortcutGridWidgetSetting={(key, value) =>
           controller.changeShortcutGridWidgetSetting(key, value, canvasMetrics)
         }
+        onPreviewFolderAnimation={controller.previewFolderAnimation}
         onPreviewPageAnimation={controller.previewShortcutPageAnimation}
         setEnabled={(enabled) => setWidgetEnabled("shortcutGrid", enabled)}
         shortcutGridWidget={widget}

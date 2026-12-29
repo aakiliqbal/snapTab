@@ -1,6 +1,6 @@
 import { Component, CSSProperties, Suspense, lazy, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
-import { Check, LayoutGrid, Settings, SlidersHorizontal, Sparkles, Store, X } from "lucide-react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { Check, LayoutGrid, Settings, SlidersHorizontal, Sparkles, Store } from "lucide-react";
+import { AnimatePresence, MotionConfig } from "motion/react";
 import { getThemePreset } from "../../domain/themes";
 import { subscribeToExternalTabStateChanges, useTabStore } from "../../stores/useTabStore";
 import { useHydrationStore } from "../../stores/useHydrationStore";
@@ -19,7 +19,6 @@ import {
   isVersionNewer,
   readCachedUpdateInfo,
   readLastSeenVersion,
-  reloadExtensionToUpdate,
   subscribeUpdateAvailable,
   writeLastSeenVersion,
   type ReleaseSummary
@@ -119,7 +118,6 @@ export function App() {
   const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
   const [lastSeenVersion, setLastSeenVersion] = useState<string | null>(null);
   const [readyToReloadVersion, setReadyToReloadVersion] = useState<string | null>(null);
-  const [toastDismissed, setToastDismissed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -135,7 +133,6 @@ export function App() {
     const unsubUpdate = subscribeUpdateAvailable((version) => {
       if (active) {
         setReadyToReloadVersion(version);
-        setToastDismissed(false);
       }
     });
     return () => {
@@ -156,7 +153,6 @@ export function App() {
 
   function openWhatsNew() {
     setIsWhatsNewOpen(true);
-    setToastDismissed(true);
     setLastSeenVersion(installedInfo.version);
     void writeLastSeenVersion(installedInfo.version);
   }
@@ -171,7 +167,6 @@ export function App() {
       isVersionNewer(installedInfo.version, lastSeenVersion)
   );
   const showToolbarDot = Boolean(readyToReloadVersion || hasNewerRelease || hasJustUpdated);
-  const showUpdateToast = Boolean(!toastDismissed && !isWhatsNewOpen && (readyToReloadVersion || hasNewerRelease || hasJustUpdated));
 
   useEffect(() => subscribeToExternalTabStateChanges(), []);
 
@@ -398,49 +393,6 @@ export function App() {
           />
         </section>
 
-        <AnimatePresence>
-          {showUpdateToast ? (
-            <motion.div
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              className={`wn-toast${readyToReloadVersion || hasNewerRelease ? " is-update" : ""}`}
-              exit={{ opacity: 0, y: -10, scale: 0.95 }}
-              initial={{ opacity: 0, y: -12, scale: 0.95 }}
-              key="wn-toast"
-              role="status"
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <button
-                className="wn-toast-main"
-                onClick={() => (readyToReloadVersion ? reloadExtensionToUpdate() : openWhatsNew())}
-                type="button"
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                <span>
-                  {readyToReloadVersion
-                    ? `Update v${readyToReloadVersion} ready · Reload`
-                    : hasNewerRelease && latestRelease
-                      ? `SnapTab v${latestRelease.version} available · View`
-                      : `Updated to v${installedInfo.version} · What's new`}
-                </span>
-              </button>
-              <button
-                aria-label="Dismiss update notification"
-                className="wn-toast-dismiss"
-                onClick={() => {
-                  setToastDismissed(true);
-                  if (hasJustUpdated) {
-                    setLastSeenVersion(installedInfo.version);
-                    void writeLastSeenVersion(installedInfo.version);
-                  }
-                }}
-                type="button"
-              >
-                <X size={13} aria-hidden="true" />
-              </button>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-
         <OverlayErrorBoundary
           onDismiss={() => {
             controller.setIsWidgetStoreOpen(false);
@@ -526,7 +478,9 @@ export function App() {
                 dispatchDropAction={controller.dispatchDropAction}
                 key={`folder-panel-${controller.activeFolder.id}`}
                 onClose={() => controller.setActiveFolderId(null)}
+                onDeleteFolder={controller.deleteFolderById}
                 onEditShortcut={(shortcut) => controller.openEditShortcutDialog(shortcut, controller.activeFolder?.id ?? null)}
+                onReleaseFolder={controller.releaseFolderById}
                 onRenameFolder={controller.renameFolder}
                 onStartOutgoingDrag={(source) => {
                   setOutgoingDragSource(source);

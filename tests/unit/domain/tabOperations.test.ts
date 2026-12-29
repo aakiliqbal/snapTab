@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyShortcutDraft, getShortcutIconForegroundColor, type ShortcutDraft } from "../../../src/domain/drafts";
-import { createShortcutFromDraft, deleteFolderFromState, deleteShortcutFromState } from "../../../src/domain/tabOperations";
+import { createShortcutFromDraft, deleteFolderFromState, deleteShortcutFromState, releaseFolderFromState } from "../../../src/domain/tabOperations";
 import type { TabState } from "../../../src/domain/tabState";
 
 describe("tabOperations", () => {
@@ -20,6 +20,32 @@ describe("tabOperations", () => {
     expect(next.tiles.c).toBeUndefined();
     expect(next.tiles.d).toBeUndefined();
     expect(next.pages[0].tileIds).toEqual(["a", "folder-2"]);
+  });
+
+  it("moves folder children onto the main page in place when releasing a folder", () => {
+    const next = releaseFolderFromState(createState(), "folder-1");
+
+    expect(next.tiles["folder-1"]).toBeUndefined();
+    expect(next.tiles.c?.kind).toBe("shortcut");
+    expect(next.tiles.d?.kind).toBe("shortcut");
+    expect(next.pages[0].tileIds).toEqual(["a", "c", "d", "folder-2"]);
+  });
+
+  it("shifts overflow onto a new page when releasing a folder exceeds page capacity", () => {
+    const base = createState();
+    const state: TabState = {
+      ...base,
+      layout: {
+        ...base.layout,
+        gridLayout: { ...base.layout.gridLayout, rows: 1, columns: 3 }
+      }
+    };
+
+    const next = releaseFolderFromState(state, "folder-1");
+
+    expect(next.tiles["folder-1"]).toBeUndefined();
+    expect(next.pages[0].tileIds).toEqual(["a", "c", "d"]);
+    expect(next.pages[1].tileIds).toEqual(["folder-2"]);
   });
 
   it("preserves manual fallback icon edits for an existing shortcut", () => {

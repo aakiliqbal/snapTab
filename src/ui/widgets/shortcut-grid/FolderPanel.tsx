@@ -1,9 +1,10 @@
 import { useState, useRef, useCallback, useEffect, useMemo, type CSSProperties, type DragEvent } from "react";
 import { createPortal } from "react-dom";
-import { Folder as FolderGlyph, Pencil, X } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { Folder as FolderGlyph, FolderOutput, Pencil, Trash2, X } from "lucide-react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useDialogFocus } from "../../modals/useDialogFocus";
 import { getWidgetSurfaceStyle } from "../widgetSurface";
+import { getFolderAnimationMeta } from "./folderAnimations";
 import type { DropAction } from "../../../domain/dropActions";
 import { openShortcutUrl } from "../../../infrastructure/openShortcutUrl";
 import { type ResolvedFolder } from "../../../domain/tabOperations";
@@ -26,7 +27,9 @@ type FolderPanelProps = {
   activeShortcutPageIndex: number;
   dispatchDropAction: (action: DropAction) => void;
   onClose: () => void;
+  onDeleteFolder: (folderId: string) => void;
   onEditShortcut: (shortcut: Shortcut) => void;
+  onReleaseFolder: (folderId: string) => void;
   onRenameFolder: (folderId: string, title: string) => void;
   onStartOutgoingDrag: (source: DragSource) => void;
   originRect?: FolderOriginRect | null;
@@ -40,7 +43,9 @@ export function FolderPanel({
   activeShortcutPageIndex,
   dispatchDropAction,
   onClose,
+  onDeleteFolder,
   onEditShortcut,
+  onReleaseFolder,
   onRenameFolder,
   onStartOutgoingDrag,
   originRect = null,
@@ -58,28 +63,49 @@ export function FolderPanel({
   const [overlayOffset, setOverlayOffset] = useState({ x: 40, y: 40 });
   const [isRenamingFolder, setIsRenamingFolder] = useState(false);
   const [folderTitleDraft, setFolderTitleDraft] = useState(activeFolder.title);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [initialRects, setInitialRects] = useState<Record<string, DOMRect>>({});
   const [outgoingDragStarted, setOutgoingDragStarted] = useState(false);
   const dragSourceRef = useRef<DragSource | null>(null);
   const folderPanelRef = useRef<HTMLElement | null>(null);
   const folderGridRef = useRef<HTMLDivElement | null>(null);
-  const reducedMotion = Boolean(useReducedMotion());
+  const isPresent = useIsPresent();
+  const folderPhase = isPresent ? "open" : "close";
   const folderSurfaceStyle = useMemo(
     () => getWidgetSurfaceStyle(tabState.canvas.widgets.shortcutGrid.settings),
     [tabState.canvas.widgets.shortcutGrid.settings]
   );
   const originOffset = useMemo(() => {
     if (!originRect || typeof window === "undefined") {
-      return { x: 0, y: 16 };
+      return { x: 0, y: 16, pctX: 50, pctY: 50 };
     }
 
     const centerX = originRect.left + originRect.width / 2;
     const centerY = originRect.top + originRect.height / 2;
+    const panelW = Math.min(840, Math.max(320, window.innerWidth - 48));
+    const panelH = Math.min(640, Math.max(240, window.innerHeight - 48));
+    const panelLeft = (window.innerWidth - panelW) / 2;
+    const panelTop = (window.innerHeight - panelH) / 2;
     return {
       x: centerX - window.innerWidth / 2,
-      y: centerY - window.innerHeight / 2
+      y: centerY - window.innerHeight / 2,
+      pctX: Math.min(100, Math.max(0, ((centerX - panelLeft) / panelW) * 100)),
+      pctY: Math.min(100, Math.max(0, ((centerY - panelTop) / panelH) * 100))
     };
   }, [originRect]);
+  const folderAnimation = tabState.canvas.widgets.shortcutGrid.settings.folderAnimation ?? "spring";
+  const folderAnimMeta = useMemo(() => getFolderAnimationMeta(folderAnimation), [folderAnimation]);
+  const panelStyle = useMemo(
+    () =>
+      ({
+        ...folderSurfaceStyle,
+        "--origin-x": `${Math.round(originOffset.x)}px`,
+        "--origin-y": `${Math.round(originOffset.y)}px`,
+        "--origin-pct-x": `${originOffset.pctX.toFixed(1)}%`,
+        "--origin-pct-y": `${originOffset.pctY.toFixed(1)}%`
+      }) as CSSProperties,
+    [folderSurfaceStyle, originOffset]
+  );
   useDialogFocus(folderPanelRef);
   const moveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverIntentRef = useRef<string | null>(null);
@@ -93,6 +119,25 @@ export function FolderPanel({
       setFolderTitleDraft(activeFolder.title);
     }
   }, [activeFolder.title, isRenamingFolder]);
+
+  useEffect(() => {
+    if (!isDeleteConfirmOpen) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setIsDeleteConfirmOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [isDeleteConfirmOpen]);
+
+  const shortcutCount = activeFolder.shortcuts.length;
+  const shortcutCountLabel = `${shortcutCount} ${shortcutCount === 1 ? "shortcut" : "shortcuts"}`;
 
   function saveFolderTitle() {
     const nextTitle = folderTitleDraft.trim();
@@ -472,10 +517,10 @@ export function FolderPanel({
       ]
         .filter(Boolean)
         .join(" ")}
-      exit={{ opacity: 0 }}
+      exit={{ opacity: 0, transition: { duration: Math.max(0.01, folderAnimMeta.closeMs / 1000), ease: "easeOut" } }}
       initial={{ opacity: 0 }}
       role="presentation"
-      transition={{ duration: 0.16, ease: "easeOut" }}
+      transition={{ duration: 0.18, ease: "easeOut" }}
       onDragOver={handleBackdropDragOver}
       onDragLeave={handleBackdropDragLeave}
       onDrop={handleBackdropDrop}
@@ -485,38 +530,18 @@ export function FolderPanel({
         }
       }}
     >
-      <motion.section
-        animate={{ opacity: 1, scale: 1, x: 0, y: 0, borderRadius: 24 }}
+      {folderAnimation === "crt" ? (
+        <div aria-hidden="true" className="folder-crt-beam" data-folder-phase={folderPhase} />
+      ) : null}
+      <section
         aria-labelledby="folder-panel-title"
         aria-modal="true"
-        className={`folder-panel${outgoingDragStarted ? " outgoing-closing" : ""}`}
-        exit={
-          reducedMotion
-            ? { opacity: 0, transition: { duration: 0.14 } }
-            : {
-                opacity: 0,
-                scale: originRect ? 0.3 : 0.94,
-                x: originOffset.x,
-                y: originOffset.y,
-                borderRadius: originRect ? 44 : 24,
-                transition: { duration: 0.2, ease: [0.4, 0, 1, 1] }
-              }
-        }
-        initial={
-          reducedMotion
-            ? { opacity: 0 }
-            : {
-                opacity: 0.35,
-                scale: originRect ? 0.26 : 0.92,
-                x: originOffset.x,
-                y: originOffset.y,
-                borderRadius: originRect ? 44 : 24
-              }
-        }
+        className={`folder-panel${folderAnimation === "crt" ? " is-crt" : ""}${outgoingDragStarted ? " outgoing-closing" : ""}`}
+        data-folder-anim={folderAnimation}
+        data-folder-phase={folderPhase}
         ref={folderPanelRef}
         role="dialog"
-        style={folderSurfaceStyle}
-        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        style={panelStyle}
         onDragOver={(event) => {
           if (draggedShortcutId) {
             event.preventDefault();
@@ -587,11 +612,23 @@ export function FolderPanel({
             </div>
           </div>
           <div className="folder-actions">
-            <button className="modal-close" type="button" onClick={onClose} aria-label="Close">
-              <span>Close</span>
-              <span className="modal-close-icon" aria-hidden="true">
-                <X size={13} strokeWidth={2.5} />
-              </span>
+            <button
+              aria-label="Delete folder"
+              className="folder-icon-button folder-delete-button"
+              onClick={() => setIsDeleteConfirmOpen(true)}
+              title="Delete folder"
+              type="button"
+            >
+              <Trash2 size={15} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+            <button
+              aria-label="Close folder"
+              className="folder-icon-button folder-close-button"
+              onClick={onClose}
+              title="Close"
+              type="button"
+            >
+              <X size={16} strokeWidth={2.4} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -670,7 +707,101 @@ export function FolderPanel({
         <footer className="folder-panel-footer">
           Drag shortcuts to reorder, or drag outside to move back to the grid.
         </footer>
-      </motion.section>
+      </section>
+
+      {typeof document !== "undefined"
+        ? createPortal(
+            <AnimatePresence>
+              {isDeleteConfirmOpen ? (
+                <motion.div
+                  animate={{ opacity: 1 }}
+                  className="folder-confirm-backdrop"
+                  exit={{ opacity: 0 }}
+                  initial={{ opacity: 0 }}
+                  key="folder-delete-confirm"
+                  onMouseDown={(event) => {
+                    if (event.target === event.currentTarget) {
+                      setIsDeleteConfirmOpen(false);
+                    }
+                  }}
+                  role="presentation"
+                  transition={{ duration: 0.16, ease: "easeOut" }}
+                >
+                  <motion.section
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    aria-describedby="folder-confirm-desc"
+                    aria-labelledby="folder-confirm-title"
+                    aria-modal="true"
+                    className="folder-confirm-modal"
+                    exit={{ opacity: 0, scale: 0.94, y: 10 }}
+                    initial={{ opacity: 0, scale: 0.92, y: 14 }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    role="alertdialog"
+                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  >
+                    <header className="folder-confirm-head">
+                      <span
+                        aria-hidden="true"
+                        className="folder-confirm-icon"
+                      >
+                        <Trash2 size={18} strokeWidth={2.2} />
+                      </span>
+                      <div>
+                        <h2 id="folder-confirm-title">Delete &ldquo;{activeFolder.title}&rdquo;?</h2>
+                        <p id="folder-confirm-desc">
+                          {shortcutCount > 0
+                            ? `This folder contains ${shortcutCountLabel}. Choose whether to keep them on the main page or delete everything.`
+                            : "This folder is empty and will be removed."}
+                        </p>
+                      </div>
+                    </header>
+
+                    <div className="folder-confirm-actions">
+                      {shortcutCount > 0 ? (
+                        <button
+                          autoFocus
+                          className="folder-confirm-btn primary"
+                          onClick={() => {
+                            setIsDeleteConfirmOpen(false);
+                            onReleaseFolder(activeFolder.id);
+                          }}
+                          type="button"
+                        >
+                          <FolderOutput size={15} strokeWidth={2.2} aria-hidden="true" />
+                          <span>Move shortcuts to main page</span>
+                        </button>
+                      ) : null}
+                      <button
+                        autoFocus={shortcutCount === 0}
+                        className="folder-confirm-btn danger"
+                        onClick={() => {
+                          setIsDeleteConfirmOpen(false);
+                          onDeleteFolder(activeFolder.id);
+                        }}
+                        type="button"
+                      >
+                        <Trash2 size={15} strokeWidth={2.2} aria-hidden="true" />
+                        <span>
+                          {shortcutCount > 0
+                            ? `Delete folder & ${shortcutCountLabel}`
+                            : "Delete folder"}
+                        </span>
+                      </button>
+                      <button
+                        className="folder-confirm-btn ghost"
+                        onClick={() => setIsDeleteConfirmOpen(false)}
+                        type="button"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </motion.section>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>,
+            document.body
+          )
+        : null}
 
       {/* Custom drag overlay portaled to document.body so viewport coordinates stay accurate */}
       {!outgoingDragStarted && draggedShortcutId && overlayPos && typeof document !== "undefined"

@@ -1,5 +1,5 @@
 /* ================================================================
-   What's New & Update Center — toolbar button, toast, & modal
+   What's New & Update Center — toolbar button & modal
    ================================================================ */
 
 .whatsnew-button {
@@ -44,63 +44,6 @@
 
 .whatsnew-dot.update {
   background: #fbbf24;
-}
-
-/* Floating slide-in toast under toolbar */
-.wn-toast {
-  position: fixed;
-  top: 82px;
-  right: clamp(20px, 4vw, 72px);
-  z-index: 35;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid color-mix(in srgb, var(--theme-accent, #7dd3fc) 44%, var(--theme-border, rgba(255, 255, 255, 0.16)));
-  border-radius: 999px;
-  background: var(--theme-modal-surface-bg, rgba(15, 23, 42, 0.92));
-  color: var(--theme-modal-text, #f8fafc);
-  padding: 6px 8px 6px 14px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
-  backdrop-filter: blur(18px) saturate(1.2);
-}
-
-.wn-toast-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 800;
-  padding: 2px 4px;
-}
-
-.wn-toast-main svg {
-  color: var(--theme-accent, #7dd3fc);
-}
-
-.wn-toast.is-update .wn-toast-main svg {
-  color: #fbbf24;
-}
-
-.wn-toast-dismiss {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
-  color: var(--theme-muted-text, rgba(226, 232, 240, 0.78));
-  cursor: pointer;
-}
-
-.wn-toast-dismiss:hover {
-  color: var(--theme-text, #ffffff);
-  background: var(--theme-surface-hover, rgba(255, 255, 255, 0.16));
 }
 
 /* Modal overlay */

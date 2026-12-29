@@ -160,19 +160,157 @@
   gap: 8px;
 }
 
-.folder-actions .modal-close {
-  border-color: color-mix(in srgb, var(--theme-folder-panel-muted-text, #6b7280) 28%, transparent);
+.folder-icon-button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--theme-folder-panel-muted-text, #6b7280) 28%, transparent);
+  border-radius: 50%;
   background: color-mix(in srgb, var(--theme-folder-panel-text, #1f2937) 8%, transparent);
   color: var(--theme-folder-panel-text, #1f2937);
+  cursor: pointer;
+  padding: 0;
+  transition:
+    background var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    border-color var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    color var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    transform var(--ui-duration-fast, 140ms) var(--ui-ease-out);
 }
 
-.folder-actions .modal-close .modal-close-icon {
-  background: color-mix(in srgb, var(--theme-folder-panel-muted-text, #6b7280) 18%, transparent);
-}
-
-.folder-actions .modal-close:hover {
-  border-color: var(--theme-accent, #2563eb);
+.folder-icon-button:hover {
   background: color-mix(in srgb, var(--theme-folder-panel-text, #1f2937) 14%, transparent);
+  border-color: color-mix(in srgb, var(--theme-accent, #2563eb) 62%, transparent);
+}
+
+.folder-icon-button:active {
+  transform: scale(0.94);
+}
+
+.folder-delete-button:hover {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.62);
+  color: #f87171;
+}
+
+.folder-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(7, 12, 18, 0.56);
+  backdrop-filter: blur(8px);
+}
+
+.folder-confirm-modal {
+  display: grid;
+  gap: 18px;
+  width: min(400px, calc(100vw - 32px));
+  border: 1px solid color-mix(in srgb, var(--theme-accent, #7dd3fc) 28%, var(--theme-border, rgba(255, 255, 255, 0.16)));
+  border-radius: 22px;
+  background: var(--theme-modal-surface-bg, rgba(15, 23, 42, 0.96));
+  color: var(--theme-modal-text, #f8fafc);
+  padding: 22px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.52);
+}
+
+.folder-confirm-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.folder-confirm-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 13px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.34);
+  color: #f87171;
+}
+
+.folder-confirm-head h2 {
+  margin: 0 0 5px;
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.folder-confirm-head p {
+  margin: 0;
+  color: var(--theme-muted-text, rgba(226, 232, 240, 0.74));
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.folder-confirm-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.folder-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.16));
+  border-radius: 12px;
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
+  color: var(--theme-modal-text, #f8fafc);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  padding: 8px 14px;
+  transition:
+    background var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    border-color var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    color var(--ui-duration-fast, 140ms) var(--ui-ease-out),
+    transform var(--ui-duration-fast, 140ms) var(--ui-ease-out);
+}
+
+.folder-confirm-btn:active {
+  transform: scale(0.985);
+}
+
+.folder-confirm-btn.primary {
+  border-color: color-mix(in srgb, var(--theme-accent, #7dd3fc) 58%, transparent);
+  background: color-mix(in srgb, var(--theme-accent, #7dd3fc) 20%, transparent);
+}
+
+.folder-confirm-btn.primary:hover {
+  background: color-mix(in srgb, var(--theme-accent, #7dd3fc) 30%, transparent);
+}
+
+.folder-confirm-btn.danger {
+  border-color: rgba(248, 113, 113, 0.42);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+}
+
+.folder-confirm-btn.danger:hover {
+  border-color: rgba(248, 113, 113, 0.72);
+  background: rgba(239, 68, 68, 0.24);
+  color: #ffffff;
+}
+
+.folder-confirm-btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--theme-muted-text, rgba(226, 232, 240, 0.74));
+}
+
+.folder-confirm-btn.ghost:hover {
+  background: var(--theme-surface-elevated, rgba(255, 255, 255, 0.08));
+  color: var(--theme-modal-text, #f8fafc);
 }
 
 .folder-panel-footer {
@@ -207,6 +345,14 @@
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+[data-perf="saver"] .folder-backdrop {
+  backdrop-filter: blur(2px);
+}
+
+[data-perf="saver"] .folder-panel {
+  backdrop-filter: blur(8px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -249,5 +395,211 @@
     grid-template-columns: repeat(3, minmax(74px, 1fr));
     gap: 28px 16px;
     padding: 20px 18px 30px;
+  }
+}
+
+/* Authentic CRT phosphor glow & preview card */
+.folder-backdrop {
+  perspective: 1200px;
+}
+
+.folder-panel.is-crt {
+  will-change: transform, opacity;
+  box-shadow:
+    0 0 28px rgba(186, 230, 253, 0.28),
+    0 24px 80px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.folder-preview-card {
+  grid-template-rows: auto 1fr;
+}
+
+.folder-preview-dots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  padding: 20px;
+  align-items: center;
+  justify-items: center;
+}
+
+.folder-preview-dots span {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(125, 211, 252, 0.45), rgba(168, 85, 247, 0.4));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+/* ================================================================
+   Folder open / close CSS keyframe animations (GPU-composited,
+   conflict-free with backdrop-filter and MotionConfig reducedMotion)
+   ================================================================ */
+.folder-panel[data-folder-anim] {
+  transform-origin: center center;
+}
+
+/* 1. Spring Pop */
+.folder-panel[data-folder-anim="spring"][data-folder-phase="open"] {
+  animation: folder-spring-open 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.folder-panel[data-folder-anim="spring"][data-folder-phase="close"] {
+  animation: folder-spring-close 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes folder-spring-open {
+  0% { opacity: 0.2; transform: translate3d(var(--origin-x, 0px), var(--origin-y, 16px), 0) scale(0.26); }
+  72% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.03); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes folder-spring-close {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  100% { opacity: 0; transform: translate3d(var(--origin-x, 0px), var(--origin-y, 16px), 0) scale(0.28); }
+}
+
+/* 2. CRT TV (two-stage tube collapse + glowing phosphor scanline beam) */
+.folder-panel[data-folder-anim="crt"][data-folder-phase="open"] {
+  animation: folder-crt-open 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.folder-panel[data-folder-anim="crt"][data-folder-phase="close"] {
+  animation: folder-crt-close 380ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes folder-crt-open {
+  0% { opacity: 0; transform: scale(0.01, 0.012); border-radius: 6px; }
+  18% { opacity: 1; transform: scale(0.06, 0.012); border-radius: 4px; }
+  48% { opacity: 1; transform: scale(1.03, 0.016); border-radius: 4px; }
+  100% { opacity: 1; transform: scale(1, 1); border-radius: 24px; }
+}
+@keyframes folder-crt-close {
+  0% { opacity: 1; transform: scale(1, 1); border-radius: 24px; }
+  52% { opacity: 1; transform: scale(1.03, 0.016); border-radius: 4px; }
+  84% { opacity: 1; transform: scale(0.04, 0.012); border-radius: 4px; }
+  100% { opacity: 0; transform: scale(0.002, 0.006); border-radius: 999px; }
+}
+
+.folder-crt-beam {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: min(860px, calc(100vw - 40px));
+  height: 4px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow:
+    0 0 18px 4px rgba(255, 255, 255, 0.95),
+    0 0 42px 10px rgba(125, 211, 252, 0.65);
+  transform: translate(-50%, -50%) scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+.folder-crt-beam[data-folder-phase="open"] {
+  animation: folder-crt-beam-open 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.folder-crt-beam[data-folder-phase="close"] {
+  animation: folder-crt-beam-close 380ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes folder-crt-beam-open {
+  0% { opacity: 1; transform: translate(-50%, -50%) scaleX(0.02) scaleY(2.2); }
+  46% { opacity: 1; transform: translate(-50%, -50%) scaleX(1.02) scaleY(1.2); }
+  75% { opacity: 0.45; transform: translate(-50%, -50%) scaleX(1) scaleY(0.5); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scaleX(1) scaleY(0); }
+}
+@keyframes folder-crt-beam-close {
+  0% { opacity: 0; transform: translate(-50%, -50%) scaleX(1) scaleY(0); }
+  48% { opacity: 1; transform: translate(-50%, -50%) scaleX(1.02) scaleY(1.2); }
+  84% { opacity: 1; transform: translate(-50%, -50%) scaleX(0.04) scaleY(2.6); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scaleX(0) scaleY(0); }
+}
+
+/* 3. Genie Warp */
+.folder-panel[data-folder-anim="genie"][data-folder-phase="open"] {
+  animation: folder-genie-open 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.folder-panel[data-folder-anim="genie"][data-folder-phase="close"] {
+  animation: folder-genie-close 260ms cubic-bezier(0.5, 0, 0.9, 0.35) both;
+}
+@keyframes folder-genie-open {
+  0% { opacity: 0.15; transform: translate3d(var(--origin-x, 0px), var(--origin-y, 24px), 0) scale(0.14, 0.34) skewX(10deg); }
+  65% { opacity: 1; transform: translate3d(0, -6px, 0) scale(0.96, 1.04) skewX(-2deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1, 1) skewX(0deg); }
+}
+@keyframes folder-genie-close {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale(1, 1) skewX(0deg); }
+  40% { opacity: 0.95; transform: translate3d(calc(var(--origin-x, 0px) * 0.25), calc(var(--origin-y, 24px) * 0.2), 0) scale(0.7, 1.06) skewX(6deg); }
+  100% { opacity: 0; transform: translate3d(var(--origin-x, 0px), var(--origin-y, 24px), 0) scale(0.12, 0.28) skewX(12deg); }
+}
+
+/* 4. Iris Reveal (origin-aware circle clip-path) */
+.folder-panel[data-folder-anim="iris"][data-folder-phase="open"] {
+  animation: folder-iris-open 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.folder-panel[data-folder-anim="iris"][data-folder-phase="close"] {
+  animation: folder-iris-close 260ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes folder-iris-open {
+  0% { opacity: 0.7; clip-path: circle(0% at var(--origin-pct-x, 50%) var(--origin-pct-y, 50%)); }
+  100% { opacity: 1; clip-path: circle(150% at 50% 50%); }
+}
+@keyframes folder-iris-close {
+  0% { opacity: 1; clip-path: circle(150% at 50% 50%); }
+  100% { opacity: 0.3; clip-path: circle(0% at var(--origin-pct-x, 50%) var(--origin-pct-y, 50%)); }
+}
+
+/* 5. 3D Unfold */
+.folder-panel[data-folder-anim="unfold"] {
+  transform-origin: 50% 0%;
+}
+.folder-panel[data-folder-anim="unfold"][data-folder-phase="open"] {
+  animation: folder-unfold-open 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.folder-panel[data-folder-anim="unfold"][data-folder-phase="close"] {
+  animation: folder-unfold-close 250ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes folder-unfold-open {
+  0% { opacity: 0; transform: perspective(1200px) rotateX(-76deg) translateY(-20px) scale(0.9); }
+  100% { opacity: 1; transform: perspective(1200px) rotateX(0deg) translateY(0) scale(1); }
+}
+@keyframes folder-unfold-close {
+  0% { opacity: 1; transform: perspective(1200px) rotateX(0deg) translateY(0) scale(1); }
+  100% { opacity: 0; transform: perspective(1200px) rotateX(-72deg) translateY(-18px) scale(0.9); }
+}
+
+/* 6. Glass Blinds */
+.folder-panel[data-folder-anim="blinds"][data-folder-phase="open"] {
+  animation: folder-blinds-open 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.folder-panel[data-folder-anim="blinds"][data-folder-phase="close"] {
+  animation: folder-blinds-close 230ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes folder-blinds-open {
+  0% { opacity: 0.55; clip-path: inset(0% 50% 0% 50% round 24px); }
+  100% { opacity: 1; clip-path: inset(0% 0% 0% 0% round 24px); }
+}
+@keyframes folder-blinds-close {
+  0% { opacity: 1; clip-path: inset(0% 0% 0% 0% round 24px); }
+  100% { opacity: 0.25; clip-path: inset(0% 50% 0% 50% round 24px); }
+}
+
+/* 7. Blur Fade (soft scale + opacity settle without fighting backdrop-filter) */
+.folder-panel[data-folder-anim="blurFade"][data-folder-phase="open"] {
+  animation: folder-fade-open 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.folder-panel[data-folder-anim="blurFade"][data-folder-phase="close"] {
+  animation: folder-fade-close 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes folder-fade-open {
+  0% { opacity: 0; transform: scale(0.92); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes folder-fade-close {
+  0% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.94); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folder-panel[data-folder-anim],
+  .folder-crt-beam {
+    animation-duration: 120ms !important;
   }
 }

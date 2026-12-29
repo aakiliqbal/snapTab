@@ -285,7 +285,7 @@ function insertTileIntoPage(state: Draft<TabState>, pageId: string, tileId: Tile
   shiftPageOverflow(state.pages, pageId, getShortcutPageCapacity(state));
 }
 
-function shiftPageOverflow(pages: Draft<ShortcutPage[]>, pageId: string, capacity: number) {
+export function shiftPageOverflow(pages: Draft<ShortcutPage[]>, pageId: string, capacity: number) {
   if (capacity < 1) {
     return;
   }

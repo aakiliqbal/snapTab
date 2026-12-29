@@ -25,6 +25,7 @@ import {
   deleteFolderFromState,
   deleteShortcutFromState,
   getShortcutPageIndex,
+  releaseFolderFromState,
   updateFolder,
   updateFolderFromDraft,
   resolveActiveFolder,
@@ -136,8 +137,44 @@ export function useNewTabController() {
   const previewShortcutPageAnimation = useCallback(() => {
     setShortcutAnimPreviewNonce((current) => current + 1);
   }, []);
+  const previewFolderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewCanvasPageAnimation = useCallback(() => {
     setCanvasAnimPreviewNonce((current) => current + 1);
+  }, []);
+  const previewFolderAnimation = useCallback((): boolean => {
+    if (previewFolderTimerRef.current) {
+      clearTimeout(previewFolderTimerRef.current);
+      previewFolderTimerRef.current = null;
+    }
+
+    const folderEl = document.querySelector<HTMLElement>('.shortcut-grid-stage [data-tile-key^="folder:"]');
+    let folderId: string | null = null;
+    let originRect: { left: number; top: number; width: number; height: number } | null = null;
+
+    if (folderEl) {
+      const key = folderEl.getAttribute("data-tile-key") ?? "";
+      folderId = key.startsWith("folder:") ? key.slice("folder:".length) : null;
+      const iconEl = folderEl.querySelector(".quick-link-icon") ?? folderEl;
+      const rect = iconEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        originRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      }
+    } else {
+      const firstFolder = Object.values(useTabStore.getState().tiles).find((tile) => tile.kind === "folder");
+      folderId = firstFolder?.id ?? null;
+    }
+
+    if (!folderId) {
+      return false;
+    }
+
+    const targetId = folderId;
+    setActiveFolderId(targetId, originRect);
+    previewFolderTimerRef.current = setTimeout(() => {
+      previewFolderTimerRef.current = null;
+      setActiveFolderIdState((current) => (current === targetId ? null : current));
+    }, 820);
+    return true;
   }, []);
   const hasSyncedHomePageRef = useRef(false);
   const gridRef = useRef<HTMLElement | null>(null);
@@ -617,17 +654,24 @@ export function useNewTabController() {
     setFolderDraft(null);
   }
 
+  function deleteFolderById(folderId: string) {
+    const current = useTabStore.getState();
+    persistState(deleteFolderFromState(current, folderId));
+    setActiveFolderIdState((active) => (active === folderId ? null : active));
+  }
+
+  function releaseFolderById(folderId: string) {
+    const current = useTabStore.getState();
+    persistState(releaseFolderFromState(current, folderId));
+    setActiveFolderIdState((active) => (active === folderId ? null : active));
+  }
+
   async function deleteFolder() {
     if (!folderDraft?.id) {
       return;
     }
 
-    persistState(deleteFolderFromState(tabState, folderDraft.id));
-
-    if (activeFolderId === folderDraft.id) {
-      setActiveFolderId(null);
-    }
-
+    deleteFolderById(folderDraft.id);
     setFolderDraft(null);
   }
 
@@ -947,6 +991,7 @@ export function useNewTabController() {
     shortcutAnimPreviewNonce,
     previewCanvasPageAnimation,
     previewShortcutPageAnimation,
+    previewFolderAnimation,
     setCanvasPageAnimation,
     setCanvasHomePage,
     setCanvasShowPageDots,
@@ -971,7 +1016,9 @@ export function useNewTabController() {
     changeWidgetSetting,
     changeWidgetSettings,
     deleteFolder,
+    deleteFolderById,
     deleteShortcut,
+    releaseFolderById,
     dispatchDropAction,
     exportBackup,
     folderDraft,

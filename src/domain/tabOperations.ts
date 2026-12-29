@@ -1,6 +1,6 @@
 import { produce } from "immer";
 import { brandIcons, matchBrandIcon, type BrandIcon } from "./brandIcons";
-import { runFolderCleanup } from "./dropActions";
+import { runFolderCleanup, shiftPageOverflow } from "./dropActions";
 import { compactShortcutPages, type Folder, type Shortcut, type TabState, type TileId } from "./tabState";
 import type { FolderEditDraft, ShortcutDraft } from "./drafts";
 
@@ -178,6 +178,41 @@ export function deleteFolderFromState(state: TabState, folderId: string): TabSta
       removeTileId(page.tileIds, folderId);
     }
 
+    nextState.pages = compactShortcutPages(nextState.pages);
+  });
+}
+
+export function releaseFolderFromState(state: TabState, folderId: string): TabState {
+  return produce(state, (nextState) => {
+    const folder = nextState.tiles[folderId];
+    if (folder?.kind !== "folder") {
+      return;
+    }
+
+    const childIds = Array.from(new Set(folder.childIds)).filter((childId) => Boolean(nextState.tiles[childId]));
+    const page = nextState.pages.find((candidate) => candidate.tileIds.includes(folderId));
+    const capacity = nextState.layout.gridLayout.rows * nextState.layout.gridLayout.columns;
+
+    if (page) {
+      const folderIndex = page.tileIds.indexOf(folderId);
+      removeTileId(page.tileIds, folderId);
+      for (const childId of childIds) {
+        for (const candidate of nextState.pages) {
+          removeTileId(candidate.tileIds, childId);
+        }
+      }
+      page.tileIds.splice(folderIndex, 0, ...childIds);
+      shiftPageOverflow(nextState.pages, page.id, capacity);
+    } else if (childIds.length > 0) {
+      if (nextState.pages.length === 0) {
+        nextState.pages.push({ id: "page-1", tileIds: [] });
+      }
+      const targetPage = nextState.pages[nextState.pages.length - 1];
+      targetPage.tileIds.push(...childIds);
+      shiftPageOverflow(nextState.pages, targetPage.id, capacity);
+    }
+
+    delete nextState.tiles[folderId];
     nextState.pages = compactShortcutPages(nextState.pages);
   });
 }
