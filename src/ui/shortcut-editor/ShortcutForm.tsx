@@ -29,6 +29,7 @@ type StudioState = {
   background: string;
   removeBackground: boolean;
   trimAfterBackgroundRemoval: boolean;
+  initialZoom?: number;
 };
 
 export function ShortcutForm({
@@ -153,7 +154,8 @@ export function ShortcutForm({
         editable: result.editable,
         background: draft.iconBackground,
         removeBackground: result.editable,
-        trimAfterBackgroundRemoval: result.editable
+        trimAfterBackgroundRemoval: result.editable,
+        initialZoom: 0.8
       });
 
       if (!result.editable) {
@@ -341,6 +343,7 @@ export function ShortcutForm({
             initialBackground={studio.background}
             initialRemoveBackground={studio.removeBackground}
             initialTrimAfterBackgroundRemoval={studio.trimAfterBackgroundRemoval}
+            initialZoom={studio.initialZoom}
             onApply={applyIcon}
             onClose={() => setStudio(null)}
           />

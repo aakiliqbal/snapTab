@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { useDialogFocus } from "../modals/useDialogFocus";
 import {
   clampIconOffset,
+  clampIconZoom,
   fillIconTransform,
   fitIconTransform,
   ICON_CROP_STAGE_SIZE,
@@ -29,6 +30,7 @@ type IconStudioProps = {
   initialBackground: string;
   initialRemoveBackground?: boolean;
   initialTrimAfterBackgroundRemoval?: boolean;
+  initialZoom?: number;
   onApply: (result: IconStudioResult) => void;
   onClose: () => void;
 };
@@ -57,6 +59,7 @@ export function IconStudio({
   initialBackground,
   initialRemoveBackground = false,
   initialTrimAfterBackgroundRemoval = false,
+  initialZoom = 1,
   onApply,
   onClose
 }: IconStudioProps) {
@@ -69,7 +72,11 @@ export function IconStudio({
   const [isSaving, setIsSaving] = useState(false);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [imageSize, setImageSize] = useState<IconImageSize | null>(null);
-  const [transform, setTransform] = useState<IconCropTransform>({ zoom: 1, x: 0, y: 0 });
+  const [transform, setTransform] = useState<IconCropTransform>({
+    zoom: clampIconZoom(initialZoom),
+    x: 0,
+    y: 0
+  });
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -137,7 +144,7 @@ export function IconStudio({
           const previousRatio = previous ? previous.width / previous.height : 0;
           const nextRatio = nextSize.width / nextSize.height;
           if (!previous || Math.abs(previousRatio - nextRatio) > 0.001) {
-            return fillIconTransform();
+            return { zoom: clampIconZoom(initialZoom), x: 0, y: 0 };
           }
 
           return clampIconOffset(nextSize, current);

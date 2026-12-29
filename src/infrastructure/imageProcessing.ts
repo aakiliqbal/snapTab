@@ -177,7 +177,7 @@ export async function removeImageBackground(
   context.putImageData(pixels, 0, 0);
 
   if (options?.tightenSquare) {
-    return tightenSquareCanvas(canvas, options.outputSize ?? 512, options.fillFraction ?? 0.88);
+    return tightenSquareCanvas(canvas, options.outputSize ?? 512, options.fillFraction ?? 0.8);
   }
 
   return canvas.toDataURL("image/png");
