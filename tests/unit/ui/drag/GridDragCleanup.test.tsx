@@ -27,6 +27,14 @@ if (!window.matchMedia) {
     }) as MediaQueryList;
 }
 
+if (!globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+}
+
 describe("ShortcutGrid drag-outside cleanup", () => {
   let root: ReturnType<typeof createRoot> | undefined;
   let container: HTMLDivElement | undefined;
@@ -197,7 +205,9 @@ describe("ShortcutGrid drag-outside cleanup", () => {
         activeShortcutPageIndex={0}
         dispatchDropAction={vi.fn()}
         onClose={onClose}
+        onDeleteFolder={vi.fn()}
         onEditShortcut={vi.fn()}
+        onReleaseFolder={vi.fn()}
         onRenameFolder={vi.fn()}
         onStartOutgoingDrag={onStartOutgoingDrag}
         tabState={state}
@@ -222,6 +232,104 @@ describe("ShortcutGrid drag-outside cleanup", () => {
       window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
     expect(document.body.querySelector(".drag-overlay-tile")).toBeNull();
+  });
+
+  it("opens delete confirmation popup and routes release, delete, and Escape actions", () => {
+    vi.useFakeTimers();
+    const onClose = vi.fn();
+    const onDeleteFolder = vi.fn();
+    const onReleaseFolder = vi.fn();
+    const github = {
+      kind: "shortcut" as const,
+      id: "github",
+      title: "GitHub",
+      url: "https://github.com",
+      icon: { type: "fallback" as const, label: "GH", background: "#111827" }
+    };
+    const docs = {
+      kind: "shortcut" as const,
+      id: "docs",
+      title: "Docs",
+      url: "https://docs.google.com",
+      icon: { type: "fallback" as const, label: "DC", background: "#2563eb" }
+    };
+    const folder = {
+      kind: "folder" as const,
+      id: "folder-1",
+      title: "Work",
+      icon: { type: "fallback" as const, label: "WK", background: "#64748b" },
+      childIds: ["github", "docs"],
+      shortcuts: [github, docs]
+    };
+    const state: TabState = {
+      ...defaultTabState,
+      tiles: {
+        github,
+        docs,
+        "folder-1": { kind: "folder", id: "folder-1", title: "Work", icon: folder.icon, childIds: ["github", "docs"] }
+      }
+    };
+
+    const host = mount(
+      <FolderPanel
+        activeFolder={folder}
+        activeShortcutPageIndex={0}
+        dispatchDropAction={vi.fn()}
+        onClose={onClose}
+        onDeleteFolder={onDeleteFolder}
+        onEditShortcut={vi.fn()}
+        onReleaseFolder={onReleaseFolder}
+        onRenameFolder={vi.fn()}
+        onStartOutgoingDrag={vi.fn()}
+        tabState={state}
+      />
+    );
+
+    expect(host.querySelector('[aria-label="Close folder"]')?.textContent).toBe("");
+    const deleteTrigger = host.querySelector<HTMLButtonElement>('[aria-label="Delete folder"]');
+    expect(deleteTrigger).not.toBeNull();
+
+    // Open confirm popup and dismiss with Escape without closing folder
+    act(() => {
+      deleteTrigger?.click();
+    });
+    expect(document.body.querySelector('[role="alertdialog"]')).not.toBeNull();
+    const escapeEvent = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    let bubbleReached = false;
+    window.addEventListener("keydown", () => {
+      bubbleReached = true;
+    }, { once: true });
+    act(() => {
+      window.dispatchEvent(escapeEvent);
+      vi.advanceTimersByTime(250);
+    });
+    expect(bubbleReached).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Reopen and choose "Move shortcuts to main page"
+    act(() => {
+      deleteTrigger?.click();
+    });
+    const releaseBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".folder-confirm-btn")).find((btn) =>
+      btn.textContent?.includes("Move shortcuts to main page")
+    );
+    act(() => {
+      releaseBtn?.click();
+    });
+    expect(onReleaseFolder).toHaveBeenCalledWith("folder-1");
+    expect(onDeleteFolder).not.toHaveBeenCalled();
+
+    // Reopen and choose "Delete folder & 2 shortcuts"
+    act(() => {
+      deleteTrigger?.click();
+    });
+    const deleteAllBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>(".folder-confirm-btn")).find((btn) =>
+      btn.textContent?.includes("Delete folder & 2 shortcuts")
+    );
+    act(() => {
+      deleteAllBtn?.click();
+    });
+    expect(onDeleteFolder).toHaveBeenCalledWith("folder-1");
   });
 
   it("places an outgoing folder shortcut between two parent shortcuts without oscillating or jumping to page end", () => {
@@ -425,5 +533,174 @@ describe("ShortcutGrid drag-outside cleanup", () => {
       toPageId: "page-1",
       toIndex: 1
     });
+  });
+
+  it("keeps the dragged tile DOM node mounted on dragstart in multi-page carousel mode", async () => {
+    const gridRef = { current: null as HTMLElement | null };
+    const githubTile = {
+      key: "shortcut:github",
+      type: "shortcut" as const,
+      shortcut: {
+        kind: "shortcut" as const,
+        id: "github",
+        title: "GitHub",
+        url: "https://github.com",
+        icon: { type: "fallback" as const, label: "GH", background: "#111827" }
+      }
+    };
+    const docsTile = {
+      key: "shortcut:docs",
+      type: "shortcut" as const,
+      shortcut: {
+        kind: "shortcut" as const,
+        id: "docs",
+        title: "Docs",
+        url: "https://docs.google.com",
+        icon: { type: "fallback" as const, label: "DC", background: "#2563eb" }
+      }
+    };
+    const state: TabState = {
+      ...defaultTabState,
+      tiles: {
+        github: githubTile.shortcut,
+        docs: docsTile.shortcut
+      },
+      pages: [
+        { id: "page-1", tileIds: ["github"] },
+        { id: "page-2", tileIds: ["docs"] }
+      ]
+    };
+
+    const props = {
+      dragOverlayStyle: {},
+      dispatchDropAction: vi.fn(),
+      gridRef,
+      outgoingDragSource: null,
+      onClearOutgoingDrag: vi.fn(),
+      onEditShortcut: vi.fn(),
+      onSetActiveFolderId: vi.fn(),
+      onSetActiveShortcutPage: vi.fn(),
+      openInNewTab: true,
+      pageAnimation: "slide" as const,
+      pageCapacity: 1,
+      pageCount: 2,
+      pageDirection: 1 as const,
+      showLabels: true,
+      showPageDots: true,
+      tabState: state,
+      topLevelTiles: [githubTile, docsTile]
+    };
+
+    const host = mount(
+      <ShortcutGrid
+        {...props}
+        activeShortcutPageIndex={0}
+        visibleShortcutPageItems={[githubTile] as ShortcutPageItem[]}
+      />
+    );
+
+    const stage = host.querySelector<HTMLElement>(".shortcut-grid-stage");
+    expect(stage?.classList.contains("is-scrubbable")).toBe(true);
+
+    const tileBefore = host.querySelector<HTMLElement>('[data-scrub-page="0"] [data-tile-key="shortcut:github"]');
+    expect(tileBefore).not.toBeNull();
+
+    act(() => {
+      tileBefore?.dispatchEvent(createDragEvent("dragstart", 60, 60));
+    });
+
+    // Must be the EXACT same DOM element instance so the browser does not cancel native drag,
+    // and page scrubbing is paused while dragging.
+    const tileAfter = host.querySelector<HTMLElement>('[data-scrub-page="0"] [data-tile-key="shortcut:github"]');
+    expect(tileAfter).toBe(tileBefore);
+    expect(stage?.classList.contains("is-scrubbable")).toBe(false);
+    expect(document.body.querySelector(".drag-overlay-tile")).not.toBeNull();
+
+    // Switching pages during drag keeps the carousel transition animated (not snapped to "none")
+    // while keeping the drag source face visible so native drag is never aborted.
+    act(() => {
+      root?.render(
+        <ShortcutGrid
+          {...props}
+          activeShortcutPageIndex={1}
+          visibleShortcutPageItems={[docsTile] as ShortcutPageItem[]}
+        />
+      );
+    });
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    const sourceFace = host.querySelector<HTMLElement>('[data-scrub-page="0"]');
+    const targetFace = host.querySelector<HTMLElement>('[data-scrub-page="1"]');
+    expect(sourceFace?.getAttribute("data-drag-source-layer")).toBe("true");
+    expect(sourceFace?.style.visibility).toBe("visible");
+    expect(sourceFace?.style.pointerEvents).toBe("none");
+    expect(sourceFace?.querySelector('[data-tile-key="shortcut:github"]')).toBe(tileBefore);
+    expect(targetFace?.style.pointerEvents).toBe("auto");
+    expect(targetFace?.style.transform).not.toBe("none");
+    expect(targetFace?.style.transform).not.toBe("translate3d(100%, 0px, 0px)");
+  });
+
+  it("cancels an active 1-page preview immediately when dragging starts", async () => {
+    const gridRef = { current: null as HTMLElement | null };
+    const githubTile = {
+      key: "shortcut:github",
+      type: "shortcut" as const,
+      shortcut: {
+        kind: "shortcut" as const,
+        id: "github",
+        title: "GitHub",
+        url: "https://github.com",
+        icon: { type: "fallback" as const, label: "GH", background: "#111827" }
+      }
+    };
+    const state: TabState = {
+      ...defaultTabState,
+      tiles: { github: githubTile.shortcut },
+      pages: [{ id: "page-1", tileIds: ["github"] }]
+    };
+    const props = {
+      activeShortcutPageIndex: 0,
+      dragOverlayStyle: {},
+      dispatchDropAction: vi.fn(),
+      gridRef,
+      outgoingDragSource: null,
+      onClearOutgoingDrag: vi.fn(),
+      onEditShortcut: vi.fn(),
+      onSetActiveFolderId: vi.fn(),
+      onSetActiveShortcutPage: vi.fn(),
+      openInNewTab: true,
+      pageAnimation: "slide" as const,
+      pageCapacity: 4,
+      pageCount: 1,
+      showLabels: true,
+      showPageDots: true,
+      tabState: state,
+      topLevelTiles: [githubTile],
+      visibleShortcutPageItems: [githubTile] as ShortcutPageItem[]
+    };
+
+    const host = mount(<ShortcutGrid {...props} previewAnimationNonce={0} />);
+
+    // Trigger 1-page preview
+    act(() => {
+      root?.render(<ShortcutGrid {...props} previewAnimationNonce={1} />);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    const tile = host.querySelector<HTMLElement>('[data-tile-key="shortcut:github"]');
+    expect(tile).not.toBeNull();
+
+    // Starting a drag cancels the preview and snaps the page back cleanly.
+    act(() => {
+      tile?.dispatchEvent(createDragEvent("dragstart", 60, 60));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(host.querySelector("[data-scrub-page]")).toBeNull();
   });
 });

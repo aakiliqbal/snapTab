@@ -56,6 +56,7 @@ export function ShortcutGridWidget({
   const [carouselWheelRef] = useState(() => ({ current: null as ((delta: number) => void) | null }));
   const wheelDeltaRef = useRef(0);
   const wheelLockUntilRef = useRef(0);
+  const lastWheelTimeRef = useRef(0);
   const widgetElementRef = useRef<HTMLDivElement | null>(null);
   const [pageDirection, setPageDirection] = useState<1 | -1>(1);
   const { activeShortcutPageIndex, gridLayout, pageCapacity, pageCount, visibleShortcutPageItems } = useMemo(
@@ -103,6 +104,15 @@ export function ShortcutGridWidget({
       setActiveShortcutPage(pageCount - 1);
     }
   }, [activeShortcutPage, pageCount, setActiveShortcutPage]);
+
+  // Clear leftover wheel accumulation when drag/page state changes so fallback
+  // discrete wheel scrolling during drag never leaks into the next scroll gesture.
+  useEffect(() => {
+    wheelDeltaRef.current = 0;
+    if (pageCount <= 1) {
+      wheelLockUntilRef.current = 0;
+    }
+  }, [activeShortcutPageIndex, outgoingDragSource, pageCount]);
 
   const wheelHandlerRef = useRef<(event: WheelEvent) => void>(() => {});
   wheelHandlerRef.current = handleShortcutWheel;
@@ -160,6 +170,11 @@ export function ShortcutGridWidget({
     if (now < wheelLockUntilRef.current) {
       return;
     }
+
+    if (now - lastWheelTimeRef.current > 300) {
+      wheelDeltaRef.current = 0;
+    }
+    lastWheelTimeRef.current = now;
 
     wheelDeltaRef.current += delta;
     if (Math.abs(wheelDeltaRef.current) < 90) {

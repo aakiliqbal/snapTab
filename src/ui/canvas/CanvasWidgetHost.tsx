@@ -5,7 +5,6 @@ import {
   AnimatePresence,
   motion,
   useMotionValue,
-  useReducedMotion,
   useTransform,
   type MotionValue
 } from "motion/react";
@@ -49,6 +48,7 @@ import {
   createWheelPageSwipeController,
   isPerspectiveAnimation
 } from "../widgets/shortcut-grid/pageAnimations";
+import { useOsReducedMotion } from "../widgets/shortcut-grid/useOsReducedMotion";
 import { CanvasSurface, type CanvasDropPreview } from "./CanvasSurface";
 import { FinePositionPanel } from "./FinePositionPanel";
 
@@ -97,7 +97,7 @@ export function CanvasWidgetHost({
   setQuery,
   tabState
 }: CanvasWidgetHostProps) {
-  const reducedMotion = Boolean(useReducedMotion());
+  const reducedMotion = useOsReducedMotion();
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [selectedWidgetId, setSelectedWidgetId] = useState<WidgetId | null>(null);
   const [finePositionWidgetId, setFinePositionWidgetId] = useState<WidgetId | null>(null);
@@ -1039,44 +1039,51 @@ function CanvasWidgetPageSlot({
   pageIndex: number;
   progress: MotionValue<number>;
 }) {
-  const transform = useTransform(progress, (p) => {
-    if (isDragging) return "none";
-    const pos = canvasSlotPosition(p, pageIndex, pageCount);
+  // Keep drag state as a MotionValue so Framer Motion stays the single owner of
+  // transform/visibility/zIndex and resets synchronously on drop even when progress is settled.
+  const dragFlag = useMotionValue(isDragging ? 1 : 0);
+  useLayoutEffect(() => {
+    dragFlag.set(isDragging ? 1 : 0);
+  }, [dragFlag, isDragging]);
+
+  const transform = useTransform([progress, dragFlag], ([p, dragging]) => {
+    if (dragging === 1) return "none";
+    const pos = canvasSlotPosition(p as number, pageIndex, pageCount);
     if (pageCount <= 1 && Math.abs(pos) < 0.001) return "none";
     return computeScrubTransform(animation, pos);
   });
 
-  const transformOrigin = useTransform(progress, (p) => {
-    if (isDragging) return "50% 50%";
-    const pos = canvasSlotPosition(p, pageIndex, pageCount);
+  const transformOrigin = useTransform([progress, dragFlag], ([p, dragging]) => {
+    if (dragging === 1) return "50% 50%";
+    const pos = canvasSlotPosition(p as number, pageIndex, pageCount);
     if (pageCount <= 1 && Math.abs(pos) < 0.001) return "50% 50%";
     return computeScrubOrigin(animation, pos);
   });
 
-  const opacity = useTransform(progress, (p) => {
-    if (isDragging) return 1;
-    const pos = canvasSlotPosition(p, pageIndex, pageCount);
+  const opacity = useTransform([progress, dragFlag], ([p, dragging]) => {
+    if (dragging === 1) return 1;
+    const pos = canvasSlotPosition(p as number, pageIndex, pageCount);
     if (pageCount <= 1 && Math.abs(pos) < 0.001) return 1;
     return computeScrubOpacity(animation, pos);
   });
 
-  const clipPath = useTransform(progress, (p) => {
-    if (isDragging) return "none";
-    const pos = canvasSlotPosition(p, pageIndex, pageCount);
+  const clipPath = useTransform([progress, dragFlag], ([p, dragging]) => {
+    if (dragging === 1) return "none";
+    const pos = canvasSlotPosition(p as number, pageIndex, pageCount);
     if (pageCount <= 1 && Math.abs(pos) < 0.001) return "none";
     return computeScrubClipPath(animation, pos);
   });
 
-  const visibility = useTransform(progress, (p) => {
-    if (isDragging) return "visible";
-    const abs = Math.abs(canvasSlotPosition(p, pageIndex, pageCount));
+  const visibility = useTransform([progress, dragFlag], ([p, dragging]) => {
+    if (dragging === 1) return "visible";
+    const abs = Math.abs(canvasSlotPosition(p as number, pageIndex, pageCount));
     if (animation === "none") return abs < 0.5 ? "visible" : "hidden";
     return abs >= 0.995 ? "hidden" : "visible";
   });
 
-  const zIndex = useTransform(progress, (p) => {
-    if (isDragging) return 50;
-    return computeScrubZIndex(animation, canvasSlotPosition(p, pageIndex, pageCount));
+  const zIndex = useTransform([progress, dragFlag], ([p, dragging]) => {
+    if (dragging === 1) return 50;
+    return computeScrubZIndex(animation, canvasSlotPosition(p as number, pageIndex, pageCount));
   });
 
   return (

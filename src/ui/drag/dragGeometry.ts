@@ -295,15 +295,45 @@ export function captureTileRects(root: HTMLElement | null, selector = ".quick-li
     return rects;
   }
 
+  const stageRect = root.getBoundingClientRect();
+
   root.querySelectorAll(selector).forEach((element) => {
-    if (element.closest('[data-exiting="true"], [data-drag-source-layer="true"]')) {
+    if (element.closest('[data-exiting="true"], [data-drag-source-layer="true"], [data-scrub-page][aria-hidden="true"]')) {
       return;
     }
 
     const key = element.getAttribute("data-tile-key");
-    if (key) {
-      rects[key] = element.getBoundingClientRect();
+    if (!key) {
+      return;
     }
+
+    const htmlElement = element as HTMLElement;
+    const grid = htmlElement.closest<HTMLElement>(".quick-link-grid");
+    // Use untransformed layout offsets inside animated carousel faces so mid-transition
+    // slide/3D transforms never skew drag hit-testing rects.
+    if (grid && htmlElement.offsetParent === grid && htmlElement.offsetWidth > 0 && htmlElement.offsetHeight > 0) {
+      const left =
+        stageRect.left + root.clientLeft + grid.offsetLeft + htmlElement.offsetLeft - grid.scrollLeft;
+      const top =
+        stageRect.top + root.clientTop + grid.offsetTop + htmlElement.offsetTop - grid.scrollTop;
+      rects[key] =
+        typeof DOMRect === "function"
+          ? new DOMRect(left, top, htmlElement.offsetWidth, htmlElement.offsetHeight)
+          : ({
+              x: left,
+              y: top,
+              left,
+              top,
+              right: left + htmlElement.offsetWidth,
+              bottom: top + htmlElement.offsetHeight,
+              width: htmlElement.offsetWidth,
+              height: htmlElement.offsetHeight,
+              toJSON: () => ({})
+            } as DOMRect);
+      return;
+    }
+
+    rects[key] = element.getBoundingClientRect();
   });
 
   return rects;

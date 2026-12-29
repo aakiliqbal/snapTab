@@ -6,7 +6,6 @@ import {
   motion,
   useIsPresent,
   useMotionValue,
-  useReducedMotion,
   useTransform,
   type MotionValue
 } from "motion/react";
@@ -34,6 +33,7 @@ import {
   type PageTransitionCustom
 } from "./pageAnimations";
 import { useGridDragSession } from "./useGridDragSession";
+import { useOsReducedMotion } from "./useOsReducedMotion";
 
 type ShortcutGridProps = {
   activeShortcutPageIndex: number;
@@ -102,7 +102,7 @@ export function ShortcutGrid({
   topLevelTiles,
   visibleShortcutPageItems
 }: ShortcutGridProps) {
-  const reducedMotion = Boolean(useReducedMotion());
+  const reducedMotion = useOsReducedMotion();
   const dragSession = useGridDragSession({
     activeShortcutPageIndex,
     dispatchDropAction,
@@ -141,14 +141,17 @@ export function ShortcutGrid({
   const [isSinglePagePreview, setIsSinglePagePreview] = useState(false);
   const effectiveZone = confirmedZone ?? dropPosition;
   const hasDragSession = dragState !== null || outgoingDragSource !== null;
-  const useContinuousCarousel =
+  const renderCarouselMode =
     (pageCount > 1 || isSinglePagePreview) &&
     pageAnimation !== "none" &&
     !reducedMotion &&
-    !hasDragSession &&
     Array.isArray(topLevelTiles);
-  const useCylinder = useContinuousCarousel && pageAnimation === "cylinder";
-  const usePerspective = useContinuousCarousel && isPerspectiveAnimation(pageAnimation);
+  // Keep ScrubPageFace mounted across dragstart/dragend so React never unmounts the
+  // active HTML5 drag source element (unmounting cancels the native drag immediately),
+  // while disabling wheel/pointer scrubbing during drag so drag gestures never collide.
+  const allowPageScrub = renderCarouselMode && !hasDragSession;
+  const useCylinder = renderCarouselMode && pageAnimation === "cylinder";
+  const usePerspective = renderCarouselMode && isPerspectiveAnimation(pageAnimation);
 
   // Continuous scroll progress for ALL animations (trackpad/wheel + empty-space pointer drag).
   const scrollProgress = useMotionValue(activeShortcutPageIndex);
@@ -165,7 +168,7 @@ export function ShortcutGrid({
 
   useLayoutEffect(() => {
     const el = gridRef.current;
-    if (!el || !useContinuousCarousel) {
+    if (!el || !renderCarouselMode) {
       return;
     }
 
@@ -180,7 +183,7 @@ export function ShortcutGrid({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [gridRef, useContinuousCarousel]);
+  }, [gridRef, renderCarouselMode]);
 
   const activeAnimRef = useRef<ReturnType<typeof animate> | null>(null);
   const gestureCommittedPageRef = useRef<number | null>(null);
@@ -193,6 +196,9 @@ export function ShortcutGrid({
   pageCountRef.current = pageCount;
   const onSetActivePageRef = useRef(onSetActiveShortcutPage);
   onSetActivePageRef.current = onSetActiveShortcutPage;
+  const pageDirectionRef = useRef(pageDirection);
+  pageDirectionRef.current = pageDirection;
+  const prevPageCountRef = useRef(pageCount);
 
   const stopActiveAnim = () => {
     if (previewTimerRef.current) {
@@ -209,13 +215,28 @@ export function ShortcutGrid({
     }
   };
 
-  // Smoothly animate progress to activeShortcutPageIndex whenever updated via arrows, dots, or keyboard.
+  // Cancel any in-flight live preview immediately if a drag starts so the grid never stays tilted mid-drag.
   useEffect(() => {
+    if (!hasDragSession) {
+      return;
+    }
+    if (previewTimerRef.current || previewEndTimerRef.current || isSinglePagePreview) {
+      stopActiveAnim();
+      setIsSinglePagePreview(false);
+      scrollProgress.jump(activeShortcutPageIndex);
+    }
+  }, [activeShortcutPageIndex, hasDragSession, isSinglePagePreview, scrollProgress]);
+
+  // Smoothly animate progress to activeShortcutPageIndex whenever updated via arrows, dots, keyboard, or drag page-edge.
+  useEffect(() => {
+    const pageCountChanged = prevPageCountRef.current !== pageCount;
+    prevPageCountRef.current = pageCount;
+
     if (previewTimerRef.current || previewEndTimerRef.current) {
       return;
     }
 
-    if (!useContinuousCarousel) {
+    if (!renderCarouselMode) {
       stopActiveAnim();
       gestureCommittedPageRef.current = null;
       scrollProgress.jump(activeShortcutPageIndex);
@@ -234,7 +255,14 @@ export function ShortcutGrid({
       return;
     }
 
-    const delta = shortestPageDelta(current, activeShortcutPageIndex, pageCount);
+    const rawDelta = shortestPageDelta(current, activeShortcutPageIndex, pageCount);
+    const delta =
+      !pageCountChanged &&
+      pageCount === 2 &&
+      Math.abs(rawDelta) > 0.99 &&
+      Math.abs(current - Math.round(current)) < 0.01
+        ? pageDirectionRef.current
+        : rawDelta;
     const target = current + delta;
     stopActiveAnim();
     const controls = animate(scrollProgress, target, CAROUSEL_SPRING);
@@ -245,7 +273,7 @@ export function ShortcutGrid({
       }
       controls.stop();
     };
-  }, [activeShortcutPageIndex, pageCount, scrollProgress, useContinuousCarousel]);
+  }, [activeShortcutPageIndex, pageCount, renderCarouselMode, scrollProgress]);
 
   // Play live transition preview directly on the real shortcuts when Preview is clicked or animation changes.
   useEffect(() => {
@@ -299,7 +327,7 @@ export function ShortcutGrid({
       return;
     }
 
-    if (!useContinuousCarousel) {
+    if (!allowPageScrub) {
       cylinderWheelHandlerRef.current = null;
       return;
     }
@@ -330,10 +358,10 @@ export function ShortcutGrid({
       cylinderWheelHandlerRef.current = null;
       swipeController.dispose();
     };
-  }, [cylinderWheelHandlerRef, scrollProgress, useContinuousCarousel]);
+  }, [allowPageScrub, cylinderWheelHandlerRef, scrollProgress]);
 
   function handleStagePointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    if (!useContinuousCarousel || isCanvasEditMode || event.button !== 0) {
+    if (!allowPageScrub || isCanvasEditMode || event.button !== 0) {
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -402,7 +430,7 @@ export function ShortcutGrid({
   );
 
   const allPagesItems: ShortcutPageItem[][] = useMemo(() => {
-    if (!useContinuousCarousel) {
+    if (!renderCarouselMode) {
       return [];
     }
     const source = topLevelTiles ?? [];
@@ -412,7 +440,7 @@ export function ShortcutGrid({
       }
       return source.slice(index * pageCapacity, (index + 1) * pageCapacity);
     });
-  }, [activeShortcutPageIndex, pageCapacity, pageCount, renderedItems, topLevelTiles, useContinuousCarousel]);
+  }, [activeShortcutPageIndex, pageCapacity, pageCount, renderCarouselMode, renderedItems, topLevelTiles]);
 
   const backgroundSourceTile: ResolvedTopLevelTile | null = useMemo(() => {
     if (!dragState || dragState.sourcePageIndex === activeShortcutPageIndex) {
@@ -580,7 +608,7 @@ export function ShortcutGrid({
       ) : null}
 
       <div
-        className={`shortcut-grid-stage${pageAnimation === "cube" || usePerspective ? " is-perspective" : ""}${useCylinder ? " is-cylinder" : ""}${useContinuousCarousel && !useCylinder ? " is-scrubbable" : ""}${isScrubbing ? " is-scrubbing" : ""}`}
+        className={`shortcut-grid-stage${pageAnimation === "cube" || usePerspective ? " is-perspective" : ""}${useCylinder ? " is-cylinder" : ""}${allowPageScrub && !useCylinder ? " is-scrubbable" : ""}${isScrubbing ? " is-scrubbing" : ""}`}
         ref={gridRef as React.RefObject<HTMLDivElement>}
         onDragEnter={onGridDragEnter}
         onDragOver={onGridDragOver}
@@ -590,19 +618,28 @@ export function ShortcutGrid({
         onPointerUp={handleStagePointerUp}
         onPointerCancel={handleStagePointerUp}
       >
-        {useContinuousCarousel ? (
-          allPagesItems.map((pageItems, pageIndex) => (
-            <ScrubPageFace
-              active={pageIndex === activeShortcutPageIndex}
-              animation={pageAnimation}
-              key={`scrub-page-${pageIndex}`}
-              pageCount={pageCount}
-              pageIndex={pageIndex}
-              progress={scrollProgress}
-            >
-              {pageItems.map((tile, idx) => renderTileNode(tile, idx, false))}
-            </ScrubPageFace>
-          ))
+        {renderCarouselMode ? (
+          allPagesItems.map((pageItems, pageIndex) => {
+            const isHiddenDragSource = Boolean(
+              dragState &&
+                dragState.sourcePageIndex !== activeShortcutPageIndex &&
+                pageIndex === dragState.sourcePageIndex
+            );
+            return (
+              <ScrubPageFace
+                active={pageIndex === activeShortcutPageIndex}
+                animation={pageAnimation}
+                hasDragSession={hasDragSession}
+                isHiddenDragSource={isHiddenDragSource}
+                key={`scrub-page-${pageIndex}`}
+                pageCount={pageCount}
+                pageIndex={pageIndex}
+                progress={scrollProgress}
+              >
+                {pageItems.map((tile, idx) => renderTileNode(tile, idx, isHiddenDragSource))}
+              </ScrubPageFace>
+            );
+          })
         ) : (
           <AnimatePresence initial={false} mode="sync" custom={pageTransitionCustom}>
             {pageIndicesToRender.map((pageIndex) => {
@@ -711,6 +748,8 @@ function ScrubPageFace({
   active,
   animation,
   children,
+  hasDragSession = false,
+  isHiddenDragSource = false,
   pageCount,
   pageIndex,
   progress
@@ -718,6 +757,8 @@ function ScrubPageFace({
   active: boolean;
   animation: ShortcutPageAnimation;
   children: ReactNode;
+  hasDragSession?: boolean;
+  isHiddenDragSource?: boolean;
   pageCount: number;
   pageIndex: number;
   progress: MotionValue<number>;
@@ -738,17 +779,45 @@ function ScrubPageFace({
     computeScrubClipPath(animation, pageFacePosition(p, pageIndex, pageCount))
   );
 
-  const visibility = useTransform(progress, (p) =>
-    Math.abs(pageFacePosition(p, pageIndex, pageCount)) >= 0.995 ? "hidden" : "visible"
+  // Encode drag-state overrides as a MotionValue so Framer Motion remains the single
+  // owner of visibility/pointerEvents and updates synchronously on commit & every frame.
+  const dragMode = useMotionValue(isHiddenDragSource ? 2 : hasDragSession && active ? 1 : 0);
+  useLayoutEffect(() => {
+    dragMode.set(isHiddenDragSource ? 2 : hasDragSession && active ? 1 : 0);
+  }, [active, dragMode, hasDragSession, isHiddenDragSource]);
+
+  const visibility = useTransform([progress, dragMode], ([p, mode]) =>
+    mode === 2
+      ? "visible"
+      : Math.abs(pageFacePosition(p as number, pageIndex, pageCount)) >= 0.995
+        ? "hidden"
+        : "visible"
   );
 
-  const pointerEvents = useTransform(progress, (p) =>
-    Math.abs(pageFacePosition(p, pageIndex, pageCount)) < 0.2 ? "auto" : "none"
+  const pointerEvents = useTransform([progress, dragMode], ([p, mode]) =>
+    mode === 2
+      ? "none"
+      : mode === 1
+        ? "auto"
+        : Math.abs(pageFacePosition(p as number, pageIndex, pageCount)) < 0.2
+          ? "auto"
+          : "none"
   );
 
   const zIndex = useTransform(progress, (p) =>
     computeScrubZIndex(animation, pageFacePosition(p, pageIndex, pageCount))
   );
+
+  const style = {
+    transform,
+    transformOrigin,
+    opacity,
+    clipPath,
+    visibility,
+    pointerEvents,
+    zIndex,
+    backfaceVisibility: isPerspectiveAnimation(animation) ? ("hidden" as const) : undefined
+  };
 
   return (
     <motion.section
@@ -756,17 +825,9 @@ function ScrubPageFace({
       aria-label={`Quick links page ${pageIndex + 1}`}
       className={`quick-link-grid${animation === "cylinder" ? " is-cylinder-face" : ""}`}
       data-cylinder-page={animation === "cylinder" ? pageIndex : undefined}
+      data-drag-source-layer={isHiddenDragSource ? "true" : undefined}
       data-scrub-page={pageIndex}
-      style={{
-        transform,
-        transformOrigin,
-        opacity,
-        clipPath,
-        visibility,
-        pointerEvents,
-        zIndex,
-        backfaceVisibility: isPerspectiveAnimation(animation) ? "hidden" : undefined
-      }}
+      style={style}
     >
       {children}
     </motion.section>

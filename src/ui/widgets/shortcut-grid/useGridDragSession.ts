@@ -82,7 +82,7 @@ export function useGridDragSession({
   gridRef: RefObject<HTMLElement | null>;
   outgoingDragSource: DragSource | null;
   onClearOutgoingDrag: () => void;
-  onSetActiveShortcutPage: (pageIndex: number | ((current: number) => number)) => void;
+  onSetActiveShortcutPage: (pageIndex: number | ((current: number) => number), direction?: 1 | -1) => void;
   pageCapacity: number;
   pageCount: number;
   reducedMotion?: boolean;
@@ -582,12 +582,15 @@ export function useGridDragSession({
       pageEdgeDirectionRef.current = direction;
     }
     pageEdgeTimerRef.current = setTimeout(() => {
-      onSetActiveShortcutPage((current) => {
-        if (direction === "next") {
-          return (current + 1) % pageCount;
-        }
-        return (current - 1 + pageCount) % pageCount;
-      });
+      onSetActiveShortcutPage(
+        (current) => {
+          if (direction === "next") {
+            return (current + 1) % pageCount;
+          }
+          return (current - 1 + pageCount) % pageCount;
+        },
+        direction === "next" ? 1 : -1
+      );
       pageEdgeTimerRef.current = null;
       pageEdgeDelayRef.current = PAGE_EDGE_REPEAT_MS;
       clearDropPreview();
