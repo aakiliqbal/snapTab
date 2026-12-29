@@ -10,6 +10,7 @@ import {
   type CanvasState,
   type CanvasWidgets,
   type CustomSearchEngine,
+  type FolderAnimation,
   type SearchMode,
   type ShortcutPageAnimation,
   type WidgetInstance,
@@ -1150,6 +1151,7 @@ function normalizeShortcutGridWidget(
       showLabels: typeof settings.showLabels === "boolean" ? settings.showLabels : fallback.settings.showLabels,
       showPageDots: typeof settings.showPageDots === "boolean" ? settings.showPageDots : fallback.settings.showPageDots,
       pageAnimation: isShortcutPageAnimation(settings.pageAnimation) ? settings.pageAnimation : fallback.settings.pageAnimation,
+      folderAnimation: isFolderAnimation(settings.folderAnimation) ? settings.folderAnimation : fallback.settings.folderAnimation,
       visual: normalizeWidgetVisualSettings(settings.visual, fallback.settings.visual)
     }
   };
@@ -1521,12 +1523,14 @@ function normalizeAiAgents(value: unknown, fallback: AiAgentConfig[]): AiAgentCo
     const builtInDefaultCopy = item.builtIn === true && (id === "gemini" || id === "claude");
     const copyToClipboard =
       typeof item.copyToClipboard === "boolean" ? item.copyToClipboard : builtInDefaultCopy ? true : undefined;
+    const autoSubmit = typeof item.autoSubmit === "boolean" ? item.autoSubmit : undefined;
     seen.add(id);
     normalized.push({
       id,
       label,
       urlTemplate,
       ...(typeof copyToClipboard === "boolean" ? { copyToClipboard } : {}),
+      ...(typeof autoSubmit === "boolean" ? { autoSubmit } : {}),
       ...(item.builtIn === true ? { builtIn: true } : {})
     });
   }
@@ -1563,6 +1567,21 @@ const SHORTCUT_PAGE_ANIMATIONS = new Set<ShortcutPageAnimation>([
   "fade",
   "none"
 ]);
+
+const FOLDER_ANIMATIONS = new Set<FolderAnimation>([
+  "spring",
+  "crt",
+  "genie",
+  "iris",
+  "unfold",
+  "blinds",
+  "blurFade",
+  "none"
+]);
+
+function isFolderAnimation(value: unknown): value is FolderAnimation {
+  return typeof value === "string" && FOLDER_ANIMATIONS.has(value as FolderAnimation);
+}
 
 function isShortcutPageAnimation(value: unknown): value is ShortcutPageAnimation {
   return typeof value === "string" && SHORTCUT_PAGE_ANIMATIONS.has(value as ShortcutPageAnimation);

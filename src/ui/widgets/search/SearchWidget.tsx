@@ -29,6 +29,7 @@ import {
   findPrefixCompletion,
   hasGoogleSuggestPermission
 } from "../../../infrastructure/searchSuggestions";
+import { getPermissionsApi, getRuntimeApi } from "../../../infrastructure/extensionApi";
 import type { SearchWidgetSettings } from "../../../domain/canvas";
 
 type SearchWidgetProps = {
@@ -318,6 +319,50 @@ export function SearchWidget({
 
     if (searchMode === "ai" && activeAgent) {
       const targetUrl = buildAiAgentUrl(activeAgent, trimmedQuery);
+      if (activeAgent.autoSubmit) {
+        await copyPromptText(trimmedQuery);
+        const runtime = getRuntimeApi();
+        const perms = getPermissionsApi();
+        let canScript = false;
+        if (runtime) {
+          try {
+            const origin = `${new URL(targetUrl).origin}/*`;
+            canScript = perms ? await perms.contains({ origins: [origin] }) : true;
+          } catch {
+            canScript = false;
+          }
+        }
+        if (runtime && canScript) {
+          // Use the clean base URL (no ?q=) when auto-submitting via script injection
+          // so sites like ChatGPT/Claude don't double-fill or conflict with query params.
+          let cleanBaseUrl = targetUrl;
+          try {
+            const parsed = new URL(targetUrl);
+            parsed.searchParams.delete("q");
+            parsed.searchParams.delete("prompt");
+            cleanBaseUrl = parsed.toString();
+          } catch {
+            cleanBaseUrl = targetUrl;
+          }
+          setCopyToast(`Sending to ${activeAgent.label}…`);
+          try {
+            const res = (await runtime.sendMessage({
+              type: "SNAPTAB_AI_AUTO_SUBMIT",
+              url: cleanBaseUrl,
+              prompt: trimmedQuery
+            })) as { ok?: boolean } | undefined;
+            if (res?.ok) {
+              return;
+            }
+          } catch (err) {
+            console.warn("[SnapTab AI] Failed to send auto-submit message:", err);
+          }
+        } else {
+          setCopyToast(`Copied for ${activeAgent.label} — enable Auto-submit in Search settings`);
+        }
+        window.location.href = targetUrl;
+        return;
+      }
       if (activeAgent.copyToClipboard) {
         const copied = await copyPromptText(trimmedQuery);
         if (copied) {

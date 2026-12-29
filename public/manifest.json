@@ -23,6 +23,6 @@
     "48": "icons/48x48.png",
     "128": "icons/128x128.png"
   },
-  "permissions": ["storage", "unlimitedStorage", "activeTab"],
+  "permissions": ["storage", "unlimitedStorage", "activeTab", "tabs", "scripting"],
   "optional_host_permissions": ["http://*/*", "https://*/*"]
 }

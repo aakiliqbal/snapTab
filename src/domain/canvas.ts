@@ -43,6 +43,7 @@ export type AiAgentConfig = {
   label: string;
   urlTemplate: string;
   copyToClipboard?: boolean;
+  autoSubmit?: boolean;
   builtIn?: boolean;
 };
 
@@ -96,6 +97,16 @@ export type ShortcutPageAnimation =
   | "fade"
   | "none";
 
+export type FolderAnimation =
+  | "spring"
+  | "crt"
+  | "genie"
+  | "iris"
+  | "unfold"
+  | "blinds"
+  | "blurFade"
+  | "none";
+
 export type ShortcutGridWidgetSettings = {
   iconSize: number;
   columnSpacing: number;
@@ -104,6 +115,7 @@ export type ShortcutGridWidgetSettings = {
   showLabels: boolean;
   showPageDots: boolean;
   pageAnimation: ShortcutPageAnimation;
+  folderAnimation: FolderAnimation;
   visual: WidgetVisualSettings;
 };
 
@@ -206,6 +218,7 @@ export const defaultCanvasState: CanvasState = {
         showLabels: true,
         showPageDots: true,
         pageAnimation: "slide",
+        folderAnimation: "spring",
         visual: { ...defaultWidgetVisualSettings }
       }
     }
